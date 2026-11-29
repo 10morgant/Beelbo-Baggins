@@ -1,0 +1,156 @@
+import * as vscode from "vscode";
+import { buildChain, chainWarnings, formatCommand, SECTIONS, splitArgs, STEPS, visibleSections, type Section, type Step } from "./core";
+import { TOOL } from "./constants";
+import type { CustomCommand } from "./custom";
+import type { Store } from "./store";
+
+export type Node =
+  | { kind: "group"; id: Section }
+  | { kind: "spacer"; n: number }
+  | { kind: "custom"; command: CustomCommand }
+  | { kind: "mark"; name: string }
+  | { kind: "step"; step: Step }
+  | { kind: "release" }
+  | { kind: "args" }
+  | { kind: "run" };
+
+export class PanelProvider implements vscode.TreeDataProvider<Node> {
+  private readonly changed = new vscode.EventEmitter<void>();
+  readonly onDidChangeTreeData = this.changed.event;
+
+  constructor(private readonly store: Store) {}
+
+  refresh() {
+    this.changed.fire();
+  }
+
+  private pytestArgs(): string[] {
+    try {
+      return splitArgs(this.store.pytestArgs);
+    } catch {
+      return [];
+    }
+  }
+
+  private sectionChildren(id: Section): Node[] {
+    return [
+      ...STEPS.filter((s) => s.section === id).map((step): Node => ({ kind: "step", step })),
+      ...(id === "command" && STEPS.some((s) => s.chain && s.section === "command") ? [{ kind: "run" } as Node] : []),
+      ...(id === "custom" ? this.store.customs.map((command): Node => ({ kind: "custom", command })) : []),
+    ];
+  }
+
+  getChildren(node?: Node): Node[] {
+    if (!node) {
+      // Sections are real parents; an empty row between them stands in for spacing.
+      // A section with nothing in it is left out altogether.
+      return visibleSections(this.store.customs.length).flatMap((id, i): Node[] => [
+        ...(i > 0 ? [{ kind: "spacer", n: i } as Node] : []),
+        { kind: "group", id },
+      ]);
+    }
+    if (node.kind === "group") return this.sectionChildren(node.id);
+    if (node.kind === "step" && node.step.id === "build") {
+      return [{ kind: "release" }];
+    }
+    if (node.kind === "step" && node.step.id === "test") {
+      return [{ kind: "args" }, ...this.store.marks.map((name): Node => ({ kind: "mark", name }))];
+    }
+    return [];
+  }
+
+  getTreeItem(node: Node): vscode.TreeItem {
+    switch (node.kind) {
+      case "group": {
+        const section = SECTIONS.find((x) => x.id === node.id)!;
+        const item = new vscode.TreeItem(section.title, vscode.TreeItemCollapsibleState.Expanded);
+        item.id = `group.${section.id}`;
+        item.description = section.hint;
+        item.iconPath = new vscode.ThemeIcon(section.icon, new vscode.ThemeColor(section.color));
+        item.contextValue = `group.${section.id}`;
+        return item;
+      }
+      case "spacer": {
+        const item = new vscode.TreeItem("\u00a0", vscode.TreeItemCollapsibleState.None);
+        item.id = `spacer.${node.n}`;
+        return item;
+      }
+      case "custom": {
+        const c = node.command;
+        const item = new vscode.TreeItem(c.name, vscode.TreeItemCollapsibleState.None);
+        item.id = c.id;
+        item.description = c.command;
+        item.tooltip = `${c.command}\n\nRuns in the ${TOOL.name} folder with the venv active.${c.builtin ? "\nBuilt in: change it in src/custom.ts." : ""}`;
+        item.iconPath = new vscode.ThemeIcon(c.builtin ? "trash" : "terminal-bash", new vscode.ThemeColor(c.builtin ? "charts.red" : "charts.green"));
+        item.contextValue = c.builtin ? "custom.builtin" : "custom.user";
+        return item;
+      }
+      case "mark": {
+        const item = new vscode.TreeItem(node.name);
+        item.id = `mark.${node.name}`;
+        item.iconPath = new vscode.ThemeIcon("tag", new vscode.ThemeColor("charts.purple"));
+        item.contextValue = this.store.isCustomMark(node.name) ? "mark.custom" : "mark.builtin";
+        item.checkboxState = this.store.selectedMarks.includes(node.name)
+          ? vscode.TreeItemCheckboxState.Checked
+          : vscode.TreeItemCheckboxState.Unchecked;
+        return item;
+      }
+      case "step": {
+        const hasChildren = node.step.id === "build" || node.step.id === "test";
+        const item = new vscode.TreeItem(
+          node.step.label,
+          hasChildren ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None,
+        );
+        item.id = `step.${node.step.id}`;
+        // `.runnable` adds the inline run button; the plain `step.<id>` value is kept for other menus.
+        item.contextValue = `step.${node.step.id}${node.step.standalone ? ".runnable" : ""}`;
+        item.iconPath = new vscode.ThemeIcon(node.step.icon, new vscode.ThemeColor(node.step.color));
+        if (node.step.chain) {
+          const ordered = STEPS.filter((s) => s.chain && s.section === "command");
+          const order = ordered.indexOf(node.step) + 1;
+          item.description = order ? `${order}. ${node.step.description}` : node.step.description;
+          item.checkboxState = this.store.steps.includes(node.step.id)
+            ? vscode.TreeItemCheckboxState.Checked
+            : vscode.TreeItemCheckboxState.Unchecked;
+        } else {
+          item.description = node.step.description;
+        }
+        return item;
+      }
+      case "args": {
+        const item = new vscode.TreeItem("pytest args");
+        item.id = "step.test.args";
+        item.description = this.store.pytestArgs || "none — click to add";
+        item.tooltip = `Extra arguments appended to \`${TOOL.name} ${TOOL.commands.test}\`, e.g. -k dhcp -x -v tests/knockoff_system`;
+        item.iconPath = new vscode.ThemeIcon("edit", new vscode.ThemeColor("charts.yellow"));
+        item.command = { command: "bilbo.editPytestArgs", title: "Edit pytest args" };
+        return item;
+      }
+      case "release": {
+        const item = new vscode.TreeItem("release");
+        item.id = "step.build.release";
+        item.description = "build --release";
+        item.iconPath = new vscode.ThemeIcon("rocket", new vscode.ThemeColor("charts.orange"));
+        item.checkboxState = this.store.release
+          ? vscode.TreeItemCheckboxState.Checked
+          : vscode.TreeItemCheckboxState.Unchecked;
+        return item;
+      }
+      case "run": {
+        const chain = buildChain(this.store.steps, this.store.selectedMarks, this.store.release, this.pytestArgs());
+        const item = new vscode.TreeItem("Run");
+        item.id = "run";
+        item.description = chain.length ? formatCommand(chain) : "nothing enabled";
+        const warnings = chainWarnings(this.store.steps);
+        item.tooltip = chain.length ? `One chained invocation:\n${formatCommand(chain)}` : undefined;
+        if (warnings.length) {
+          item.description += `  ⚠ ${warnings[0]}`;
+          item.tooltip = `${item.tooltip}\n\n${warnings.join("\n")}`;
+        }
+        item.iconPath = new vscode.ThemeIcon("play", new vscode.ThemeColor("charts.green"));
+        item.command = { command: "bilbo.runPipeline", title: "Run" };
+        return item;
+      }
+    }
+  }
+}

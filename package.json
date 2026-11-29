@@ -1,0 +1,303 @@
+{
+  "name": "bilbo-vscode",
+  "displayName": "Bilbo",
+  "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
+  "version": "0.2.12",
+  "publisher": "local",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": ["Testing", "Other"],
+  "icon": "media/icon.png",
+  "main": "./dist/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "bilbo",
+          "title": "Bilbo",
+          "icon": "media/bilbo.svg"
+        }
+      ]
+    },
+    "views": {
+      "bilbo": [
+        {
+          "type": "webview",
+          "id": "bilbo.device",
+          "name": "Status"
+        },
+        {
+          "id": "bilbo.panel",
+          "name": "Bilbo"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "bilbo.setFolder",
+        "title": "Set Bilbo Folder…",
+        "category": "Bilbo",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "bilbo.setDevice",
+        "title": "Set Device…",
+        "category": "Bilbo",
+        "icon": "$(chip)"
+      },
+      {
+        "command": "bilbo.openAllDevices",
+        "title": "Open All Devices Page",
+        "category": "Bilbo",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "bilbo.openThisDevice",
+        "title": "Open This Device's Page",
+        "category": "Bilbo",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "bilbo.openJira",
+        "title": "Open Jira Ticket for This Branch",
+        "category": "Bilbo",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "bilbo.openBitbucketBranch",
+        "title": "Open Bitbucket Branch",
+        "category": "Bilbo",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "bilbo.openBitbucketPr",
+        "title": "Open Bitbucket Pull Requests for This Branch",
+        "category": "Bilbo",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "bilbo.runTests",
+        "title": "Run with Bilbo",
+        "category": "Bilbo",
+        "icon": {
+          "light": "media/run-light.svg",
+          "dark": "media/run-dark.svg"
+        }
+      },
+      {
+        "command": "bilbo.runPipeline",
+        "title": "Run Enabled Commands",
+        "category": "Bilbo",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bilbo.runStep",
+        "title": "Run This Command Alone",
+        "category": "Bilbo",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bilbo.runCustom",
+        "title": "Run Custom Command",
+        "category": "Bilbo",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bilbo.addCustom",
+        "title": "Add Custom Command…",
+        "category": "Bilbo",
+        "icon": "$(add)"
+      },
+      {
+        "command": "bilbo.editCustom",
+        "title": "Edit Custom Command…",
+        "category": "Bilbo",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "bilbo.deleteCustom",
+        "title": "Delete Custom Command",
+        "category": "Bilbo",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "bilbo.analyseSelection",
+        "title": "Analyse Selection with Bilbo",
+        "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.refresh",
+        "title": "Refresh Device and Branch",
+        "category": "Bilbo",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "bilbo.clearSteps",
+        "title": "Clear Selected Commands",
+        "category": "Bilbo",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "bilbo.openRepl",
+        "title": "Open Bilbo REPL",
+        "category": "Bilbo",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "bilbo.addMark",
+        "title": "Add Pytest Mark…",
+        "category": "Bilbo",
+        "icon": "$(add)"
+      },
+      {
+        "command": "bilbo.editPytestArgs",
+        "title": "Edit Extra Pytest Arguments…",
+        "category": "Bilbo",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "bilbo.removeMark",
+        "title": "Remove Pytest Mark",
+        "category": "Bilbo",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "bilbo.showTerminal",
+        "title": "Show Terminal",
+        "category": "Bilbo"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "bilbo.removeMark",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.runStep",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.runCustom",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.editCustom",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.deleteCustom",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.analyseSelection",
+          "when": "bilbo.folderSet"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "bilbo.setFolder",
+          "when": "explorerResourceIsFolder",
+          "group": "bilbo@1"
+        },
+        {
+          "command": "bilbo.runTests",
+          "when": "resourcePath in bilbo.testFiles || resourcePath in bilbo.testFolders",
+          "group": "bilbo@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "bilbo.runTests",
+          "when": "resourcePath in bilbo.testFiles",
+          "group": "navigation@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "bilbo.runTests",
+          "when": "resourcePath in bilbo.testFiles",
+          "group": "bilbo@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "bilbo.runPipeline",
+          "when": "view == bilbo.panel",
+          "group": "navigation@1"
+        },
+        {
+          "command": "bilbo.clearSteps",
+          "when": "view == bilbo.panel",
+          "group": "navigation@2"
+        },
+        {
+          "command": "bilbo.setFolder",
+          "when": "view == bilbo.panel",
+          "group": "navigation@3"
+        }
+      ],
+      "terminal/context": [
+        {
+          "command": "bilbo.analyseSelection",
+          "when": "terminalTextSelected && bilbo.folderSet",
+          "group": "9_bilbo@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "bilbo.addCustom",
+          "when": "view == bilbo.panel && viewItem == group.custom",
+          "group": "inline"
+        },
+        {
+          "command": "bilbo.runCustom",
+          "when": "view == bilbo.panel && viewItem =~ /^custom\\./",
+          "group": "inline@1"
+        },
+        {
+          "command": "bilbo.editCustom",
+          "when": "view == bilbo.panel && viewItem == custom.user",
+          "group": "inline@2"
+        },
+        {
+          "command": "bilbo.deleteCustom",
+          "when": "view == bilbo.panel && viewItem == custom.user",
+          "group": "inline@3"
+        },
+        {
+          "command": "bilbo.runStep",
+          "when": "view == bilbo.panel && viewItem =~ /\\.runnable$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "bilbo.addMark",
+          "when": "view == bilbo.panel && viewItem =~ /^step\\.test/",
+          "group": "inline"
+        },
+        {
+          "command": "bilbo.removeMark",
+          "when": "view == bilbo.panel && viewItem == mark.custom",
+          "group": "inline"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "bun build src/extension.ts --outfile dist/extension.js --target node --format cjs --external vscode",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "package": "bun run build && vsce package --no-dependencies --allow-missing-repository --skip-license"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.11",
+    "@types/vscode": "1.93.0",
+    "@vscode/vsce": "^4.1.1",
+    "typescript": "^7.0.2"
+  }
+}

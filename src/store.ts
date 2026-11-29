@@ -1,0 +1,130 @@
+import * as vscode from "vscode";
+import { builtinCustoms, newCustomId, type CustomCommand } from "./custom";
+import {
+  BUILTIN_DEVICES,
+  BUILTIN_MARKS,
+  DEFAULT_STEPS,
+  mergeUnique,
+  type StepId,
+} from "./core";
+
+const KEYS = {
+  folder: "bilbo.folder",
+  customMarks: "bilbo.customMarks",
+  selectedMarks: "bilbo.selectedMarks",
+  customDevices: "bilbo.customDevices",
+  steps: "bilbo.enabledSteps",
+  release: "bilbo.release",
+  pytestArgs: "bilbo.pytestArgs",
+  customCommands: "bilbo.customCommands",
+};
+
+/**
+ * Persistent state. globalState is per-user and shared by every window, which fits a
+ * "set once" folder. Built-in marks/devices live in code; user additions are stored here.
+ */
+export class Store {
+  constructor(private readonly state: vscode.Memento) {}
+
+  private list(key: string, fallback: string[] = []): string[] {
+    return this.state.get<string[]>(key, fallback);
+  }
+
+  get folder(): string | undefined {
+    return this.state.get<string>(KEYS.folder);
+  }
+  setFolder(folder: string | undefined) {
+    return this.state.update(KEYS.folder, folder);
+  }
+
+  get marks(): string[] {
+    return mergeUnique(BUILTIN_MARKS, this.list(KEYS.customMarks));
+  }
+  isCustomMark(name: string): boolean {
+    return !BUILTIN_MARKS.includes(name) && this.list(KEYS.customMarks).includes(name);
+  }
+  addMark(name: string) {
+    return this.state.update(KEYS.customMarks, mergeUnique(this.list(KEYS.customMarks), [name]));
+  }
+  async removeMark(name: string) {
+    await this.state.update(
+      KEYS.customMarks,
+      this.list(KEYS.customMarks).filter((m) => m !== name),
+    );
+    await this.setMarkChecked(name, false);
+  }
+
+  /** Checked marks, ignoring any that no longer exist. */
+  get selectedMarks(): string[] {
+    const all = this.marks;
+    return this.list(KEYS.selectedMarks).filter((m) => all.includes(m));
+  }
+  setMarkChecked(name: string, checked: boolean) {
+    const rest = this.list(KEYS.selectedMarks).filter((m) => m !== name);
+    return this.state.update(KEYS.selectedMarks, checked ? [...rest, name] : rest);
+  }
+
+  get devices(): string[] {
+    return mergeUnique(BUILTIN_DEVICES, this.list(KEYS.customDevices));
+  }
+  isCustomDevice(name: string): boolean {
+    return !BUILTIN_DEVICES.includes(name) && this.list(KEYS.customDevices).includes(name);
+  }
+  addDevice(name: string) {
+    return this.state.update(KEYS.customDevices, mergeUnique(this.list(KEYS.customDevices), [name]));
+  }
+  removeDevice(name: string) {
+    return this.state.update(
+      KEYS.customDevices,
+      this.list(KEYS.customDevices).filter((d) => d !== name),
+    );
+  }
+
+  get steps(): StepId[] {
+    return this.list(KEYS.steps, DEFAULT_STEPS) as StepId[];
+  }
+  setStepEnabled(id: StepId, enabled: boolean) {
+    const rest = this.steps.filter((s) => s !== id);
+    return this.state.update(KEYS.steps, enabled ? [...rest, id] : rest);
+  }
+
+  clearSteps() {
+    return this.state.update(KEYS.steps, []);
+  }
+
+  /** Raw extra pytest arguments typed in the view, appended to the test step. */
+  get pytestArgs(): string {
+    return this.state.get<string>(KEYS.pytestArgs, "");
+  }
+  setPytestArgs(value: string) {
+    return this.state.update(KEYS.pytestArgs, value.trim());
+  }
+
+  /** The `release` sub-option of the build step. */
+  get release(): boolean {
+    return this.state.get<boolean>(KEYS.release, false);
+  }
+  setRelease(value: boolean) {
+    return this.state.update(KEYS.release, value);
+  }
+
+  /** Built-in custom commands (from code) followed by the user's saved ones. */
+  get customs(): CustomCommand[] {
+    return [...builtinCustoms(), ...this.state.get<CustomCommand[]>(KEYS.customCommands, [])];
+  }
+  private userCustoms(): CustomCommand[] {
+    return this.state.get<CustomCommand[]>(KEYS.customCommands, []);
+  }
+  addCustom(name: string, command: string) {
+    return this.state.update(KEYS.customCommands, [...this.userCustoms(), { id: newCustomId(), name: name.trim(), command: command.trim() }]);
+  }
+  updateCustom(id: string, name: string, command: string) {
+    return this.state.update(
+      KEYS.customCommands,
+      this.userCustoms().map((c) => (c.id === id ? { ...c, name: name.trim(), command: command.trim() } : c)),
+    );
+  }
+  removeCustom(id: string) {
+    return this.state.update(KEYS.customCommands, this.userCustoms().filter((c) => c.id !== id));
+  }
+}

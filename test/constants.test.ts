@@ -1,0 +1,59 @@
+import { describe, expect, mock, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import * as path from "node:path";
+import * as constants from "../src/constants";
+import * as core from "../src/core";
+import * as adapter from "../src/toolAdapter";
+import * as branch from "../src/branchLinks";
+import * as custom from "../src/custom";
+import * as links from "../src/deviceLinks";
+
+mock.module("vscode", () => ({ window: {}, env: {} }));
+const terminal = await import("../src/terminal");
+
+const srcDir = path.resolve(import.meta.dir, "../src");
+
+describe("constants.ts is the single source of editable values", () => {
+  test("other modules re-export the very same values", () => {
+    expect(core.STEPS).toBe(constants.STEPS);
+    expect(core.BUILTIN_MARKS).toBe(constants.BUILTIN_MARKS);
+    expect(core.BUILTIN_DEVICES).toBe(constants.BUILTIN_DEVICES);
+    expect(links.DEVICE_IDS).toBe(constants.DEVICE_IDS);
+    expect(branch.TICKET_FORMATS).toBe(constants.TICKET_FORMATS);
+    expect(custom.CLEAR_FOLDER_PATH).toBe(constants.CLEAR_FOLDER_PATH);
+    expect(terminal.TERMINAL_NAME).toBe(constants.TERMINAL_NAME);
+    expect(terminal.timing).toBe(constants.TERMINAL_TIMING);
+  });
+
+  test("no URLs, placeholder hosts or the scratch path are hard-coded in any other source file", () => {
+    for (const file of readdirSync(srcDir).filter((f) => f.endsWith(".ts") && f !== "constants.ts")) {
+      const text = readFileSync(path.join(srcDir, file), "utf8");
+      // The card's own CSS/SVG/xmlns aside, there must be no literal links or the placeholder path.
+      expect({ file, hit: /example\.com|https?:\/\/|\/tmp\/bilbo-scratch/.test(text.replace(/xmlns="[^"]*"/g, "")) }).toEqual({ file, hit: false });
+    }
+  });
+
+  test("the tool's name, sub-commands and state folder are only written in constants.ts", () => {
+    // Comments are stripped; "bilbo.<id>" strings are VS Code command ids, which must match package.json.
+    const literal = /["'`]bilbo(?![.\w])|["'`]\.bilbo|["'`](set-device|get-info|analyse|repl)["'`]|\bBilbo\b/;
+    for (const file of readdirSync(srcDir).filter((f) => f.endsWith(".ts") && f !== "constants.ts")) {
+      const code = readFileSync(path.join(srcDir, file), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .split("\n")
+        .filter((l) => !l.trim().startsWith("//"))
+        .join("\n");
+      const hit = code.split("\n").find((l) => literal.test(l));
+      expect({ file, hit }).toEqual({ file, hit: undefined });
+    }
+  });
+
+  test("every built-in device has an id in the device map", () => {
+    for (const d of constants.BUILTIN_DEVICES) expect(links.deviceUrl(d)).toBeDefined();
+  });
+
+  test("the layout constants build the paths the rest of the code uses", () => {
+    expect(adapter.statusFile("/w")).toBe(`/w/${constants.STATE_DIR_NAME}/${constants.STATUS_FILE_NAME}`);
+    expect(core.toolExecutable("/w")).toBe(`/w/${constants.VENV_DIR_NAME}/bin/bilbo`);
+    expect(core.toTestingRelative("/w", `/w/${constants.TESTING_DIR}/${constants.TESTS_DIR}/a.py`)).toBe(`${constants.TESTS_DIR}/a.py`);
+  });
+});
