@@ -2,7 +2,7 @@
   "name": "bilbo-vscode",
   "displayName": "Bilbo",
   "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "local",
   "license": "MIT",
   "private": true,
@@ -250,6 +250,34 @@
         "category": "Bilbo"
       },
       {
+        "command": "bilbo.savePreset",
+        "title": "Save Current Setup as Preset…",
+        "category": "Bilbo",
+        "icon": "$(add)"
+      },
+      {
+        "command": "bilbo.loadPreset",
+        "title": "Load Preset",
+        "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.overwritePreset",
+        "title": "Replace Preset with Current Setup…",
+        "category": "Bilbo",
+        "icon": "$(save)"
+      },
+      {
+        "command": "bilbo.renamePreset",
+        "title": "Rename Preset…",
+        "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.deletePreset",
+        "title": "Delete Preset",
+        "category": "Bilbo",
+        "icon": "$(trash)"
+      },
+      {
         "command": "bilbo.promoteHistory",
         "title": "Save as Custom Command…",
         "category": "Bilbo",
@@ -306,6 +334,22 @@
         },
         {
           "command": "bilbo.promoteHistory",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.loadPreset",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.overwritePreset",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.renamePreset",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.deletePreset",
           "when": "false"
         },
         {
@@ -454,6 +498,26 @@
           "command": "bilbo.resetOrder",
           "when": "view == bilbo.panel && viewItem == group.command",
           "group": "1_order"
+        },
+        {
+          "command": "bilbo.savePreset",
+          "when": "view == bilbo.panel && viewItem == group.preset",
+          "group": "inline"
+        },
+        {
+          "command": "bilbo.overwritePreset",
+          "when": "view == bilbo.panel && viewItem == preset.entry",
+          "group": "inline@1"
+        },
+        {
+          "command": "bilbo.deletePreset",
+          "when": "view == bilbo.panel && viewItem == preset.entry",
+          "group": "inline@2"
+        },
+        {
+          "command": "bilbo.renamePreset",
+          "when": "view == bilbo.panel && viewItem == preset.entry",
+          "group": "1_edit"
         },
         {
           "command": "bilbo.promoteHistory",

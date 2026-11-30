@@ -3,12 +3,14 @@ import { buildChain, chainWarnings, commandOrder, formatCommand, moveStep, SECTI
 import { TOOL } from "./constants";
 import type { CustomCommand } from "./custom";
 import { ago, type HistoryEntry } from "./history";
+import { presetSummary, presetTooltip, type Preset } from "./presets";
 import type { Store } from "./store";
 
 export type Node =
   | { kind: "group"; id: Section }
   | { kind: "spacer"; n: number }
   | { kind: "history"; entry: HistoryEntry }
+  | { kind: "preset"; preset: Preset }
   | { kind: "custom"; command: CustomCommand }
   | { kind: "mark"; name: string }
   | { kind: "step"; step: Step }
@@ -73,6 +75,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
       ...(id === "command" ? commandOrder(this.store.order) : STEPS.filter((s) => s.section === id)).map((step): Node => ({ kind: "step", step })),
       ...(id === "command" && STEPS.some((s) => s.chain && s.section === "command") ? [{ kind: "run" } as Node] : []),
       ...(id === "custom" ? this.store.customs.map((command): Node => ({ kind: "custom", command })) : []),
+      ...(id === "preset" ? this.store.presets.map((preset): Node => ({ kind: "preset", preset })) : []),
       ...(id === "history" ? this.store.history.map((entry): Node => ({ kind: "history", entry })) : []),
     ];
   }
@@ -110,6 +113,17 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
       case "spacer": {
         const item = new vscode.TreeItem("\u00a0", vscode.TreeItemCollapsibleState.None);
         item.id = `spacer.${node.n}`;
+        return item;
+      }
+      case "preset": {
+        const p = node.preset;
+        const item = new vscode.TreeItem(p.name, vscode.TreeItemCollapsibleState.None);
+        item.id = p.id;
+        item.description = presetSummary(p);
+        item.tooltip = presetTooltip(p);
+        item.iconPath = new vscode.ThemeIcon("bookmark", new vscode.ThemeColor("terminal.ansiCyan"));
+        item.contextValue = "preset.entry";
+        item.command = { command: "bilbo.loadPreset", title: "Load preset", arguments: [node] };
         return item;
       }
       case "history": {

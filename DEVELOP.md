@@ -68,6 +68,7 @@ Add one line to `STEP_DEFS`; nothing else needs touching:
 | `src/devicesView.ts` | The Devices tree |
 | `src/custom.ts` | Custom command logic, including the folder-clearing guard |
 | `src/variables.ts` | `{device}`-style variable expansion (pure) |
+| `src/presets.ts` | Saved chain setups: state shape, sanitising, summary (pure) |
 | `src/branchLinks.ts` / `src/deviceLinks.ts` | Ticket extraction and link building (pure) |
 | `src/deviceCard.ts` / `src/deviceView.ts` | Status card HTML (pure, tested) and its webview provider |
 | `src/extension.ts` | Activation, commands, status bar, watchers |
@@ -101,6 +102,8 @@ The Python extension types its own `source .../activate` into new terminals once
 **Test CodeLens.** Shown only for `.py` files under `testing/tests` of the chosen folder. It runs the chain with `test` forced on, the file, and `-k <name>`; the file is included because a bare `-k` would match same-named tests elsewhere.
 
 **Analyse selection.** Terminals expose no selection API, so the extension copies the selection through the clipboard (a sentinel detects "nothing selected"), restores the clipboard, writes the text to `<folder>/.bilbo/analyse-input.txt` and runs `bilbo analyse -f` on it.
+
+**Presets.** `presets.ts` (pure) defines `PresetState`: everything that decides the chain (`steps`, `order`, `marks`, `release`, `debugOnly`, `buildArgs`, `pytestArgs`, `stepArgs`). `store.snapshot` reads it from the live state and `store.applyState` writes it back through `sanitizeState`, so a preset saved before `STEP_DEFS` or the marks changed still loads (unknown commands dropped, order completed, missing marks skipped and reported). Presets are in global state (`bilbo.presets`); the Presets section (`SECTIONS`, `preset`) is always shown so its heading's save button is reachable. Add a new setting that affects the chain? Add it to `PresetState`, `snapshot` and `applyState`.
 
 **Extra arguments per command and the run order.** `store.stepArgs` (command id → entries, each one line like `-p foo`) and `store.order` live in global state. `buildChain` appends a command's entries to it (`ChainExtras.stepArgs`; test's go after the pytest args, before the marks) and runs the chained commands in `commandOrder(extras.order)`: the saved order, completed from `STEP_DEFS`, with `test` forced last. `moveStep`/`shiftStep` (pure, in `core.ts`) compute reorders; `StepDragController` (`views.ts`) does the drag and drop (drop on a command = before it; on the heading or Run row = to the end, before `test`), and Move Up/Down and Reset are context menu commands. Tree `contextValue` is `step.<id>[.args][.movable][.runnable][.tool]`; `.args` shows the + button, `.movable` the move items (a test in constants.test.ts checks the menu regexes). Entries go through `expand` like the other args. `chainWarnings` takes the order. Modifiers keep their `STEP_DEFS` order, ahead of the commands.
 

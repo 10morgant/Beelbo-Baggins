@@ -34,6 +34,9 @@ A **Devices** view in the Bilbo side bar lists every device (the built-in ones a
 ### History
 A **History** section in the commands view remembers recently run chains and commands (including custom ones). Click an entry to run it again; the button on the heading clears it. The save button on an entry turns it into a custom command (you can edit the name and the line first). History keeps what actually ran, so any variables (see below) are already filled in. How many are kept is a setting (see below).
 
+### Presets
+The **Presets** section saves the whole chain setup so you can switch between them: the ticked commands and modifiers, their run order, release, debug only, marks, build and pytest args, and the `+` extra arguments. Press **+** on the Presets heading to save the current setup under a name, click a preset to load it, use the save button on a row to replace it with the current setup, the trash button to delete it, or right-click → **Rename**. Marks that have since been removed are skipped (you're told which). Presets are stored in VS Code, not in a file.
+
 ### Extra arguments per command
 Hover a command (clean, build, bundle, sync, test) and press **+** to add an extra argument. It shows as a row under the command and is appended to that command when it runs (for `test`, with the pytest arguments, before the marks). One entry can hold several words (`-p foo -q`). Click a row to edit it, or press its trash button to remove it. Variables work here too (see Custom commands). These are in addition to the existing *build args* and *pytest args* rows.
 

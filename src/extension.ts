@@ -6,6 +6,7 @@ import { toolExecutable, buildChain, singleCommand, chainWarnings, modifierComma
 import { currentBranch, gitHeadPath } from "./runner";
 import { readDeviceInfo, setDeviceArgs } from "./toolAdapter";
 import { customError, type CustomCommand } from "./custom";
+import { presetNameError } from "./presets";
 import { expandVariables, variableHelp } from "./variables";
 import { getTerminal, runInTerminal, runShellInNewTerminal, runShellInTerminal, runToolInNewTerminal } from "./terminal";
 import { Store } from "./store";
@@ -404,6 +405,53 @@ export function activate(context: vscode.ExtensionContext) {
     panel.refresh();
   }
 
+  async function savePreset() {
+    const name = await vscode.window.showInputBox({
+      title: "Save current setup as a preset",
+      prompt: "Saves the ticked commands and modifiers, their order, marks, release / debug only, and all extra arguments.",
+      placeHolder: "e.g. nightly smoke",
+      validateInput: (v) => presetNameError(v, store.presets),
+    });
+    if (name === undefined) return;
+    await store.addPreset(name);
+    panel.refresh();
+  }
+
+  async function loadPreset(node?: Node) {
+    if (node?.kind !== "preset") return;
+    const skipped = await store.applyState(node.preset);
+    panel.refresh();
+    if (skipped.length) vscode.window.showWarningMessage(`Loaded "${node.preset.name}". Marks that no longer exist were skipped: ${skipped.join(", ")}.`);
+  }
+
+  async function overwritePreset(node?: Node) {
+    if (node?.kind !== "preset") return;
+    const pick = await vscode.window.showWarningMessage(`Replace preset "${node.preset.name}" with the current setup?`, { modal: true }, "Replace");
+    if (pick !== "Replace") return;
+    await store.overwritePreset(node.preset.id);
+    panel.refresh();
+  }
+
+  async function renamePreset(node?: Node) {
+    if (node?.kind !== "preset") return;
+    const name = await vscode.window.showInputBox({
+      title: "Rename preset",
+      value: node.preset.name,
+      validateInput: (v) => presetNameError(v, store.presets, node.preset.id),
+    });
+    if (name === undefined) return;
+    await store.renamePreset(node.preset.id, name);
+    panel.refresh();
+  }
+
+  async function deletePreset(node?: Node) {
+    if (node?.kind !== "preset") return;
+    const pick = await vscode.window.showWarningMessage(`Delete preset "${node.preset.name}"?`, { modal: true }, "Delete");
+    if (pick !== "Delete") return;
+    await store.removePreset(node.preset.id);
+    panel.refresh();
+  }
+
   async function promoteHistory(node?: Node) {
     if (node?.kind !== "history") return;
     const result = await askCustom({ name: node.entry.label, command: entryCommandLine(node.entry) }, "Save history entry as");
@@ -618,6 +666,11 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("bilbo.runStep", runStep),
     vscode.commands.registerCommand("bilbo.runHistory", runHistory),
     vscode.commands.registerCommand("bilbo.promoteHistory", promoteHistory),
+    vscode.commands.registerCommand("bilbo.savePreset", savePreset),
+    vscode.commands.registerCommand("bilbo.loadPreset", loadPreset),
+    vscode.commands.registerCommand("bilbo.overwritePreset", overwritePreset),
+    vscode.commands.registerCommand("bilbo.renamePreset", renamePreset),
+    vscode.commands.registerCommand("bilbo.deletePreset", deletePreset),
     vscode.commands.registerCommand("bilbo.clearHistory", async () => {
       await store.clearHistory();
       panel.refresh();

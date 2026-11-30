@@ -284,7 +284,7 @@ describe("sections", () => {
     for (const s of STEPS) expect(s.section).toBe(s.section === "modifier" ? "modifier" : s.chain ? "command" : "tool");
   });
   test("every section is declared with an icon and colour", () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(["modifier", "command", "tool", "custom", "history"]);
+    expect(SECTIONS.map((s) => s.id)).toEqual(["modifier", "command", "preset", "tool", "custom", "history"]);
     for (const s of SECTIONS) expect(s.icon && s.color).toBeTruthy();
   });
 });

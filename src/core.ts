@@ -73,7 +73,7 @@ export function listTestFiles(folder: string): string[] {
 /** Sections to show, in order. A section with nothing in it is left out. */
 export function visibleSections(customCount: number, historyCount = 0): Section[] {
   return SECTIONS.map((x) => x.id).filter((id) =>
-    id === "custom" ? customCount > 0 : id === "history" ? historyCount > 0 : STEPS.some((s) => s.section === id),
+    id === "custom" ? customCount > 0 : id === "history" ? historyCount > 0 : id === "preset" ? true : STEPS.some((s) => s.section === id),
   );
 }
 

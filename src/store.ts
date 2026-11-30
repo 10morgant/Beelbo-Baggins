@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { addHistory, trimHistory, type HistoryEntry } from "./history";
+import { type Preset, type PresetState, newPresetId, sanitizeState } from "./presets";
 import { builtinCustoms, newCustomId, type CustomCommand } from "./custom";
 import {
   BUILTIN_DEVICES,
@@ -25,6 +26,7 @@ const KEYS = {
   pytestArgs: "bilbo.pytestArgs",
   customCommands: "bilbo.customCommands",
   history: "bilbo.history",
+  presets: "bilbo.presets",
   stepArgs: "bilbo.stepArgs",
   stepOrder: "bilbo.stepOrder",
 };
@@ -194,6 +196,52 @@ export class Store {
   }
   removeCustom(id: string) {
     return this.state.update(KEYS.customCommands, this.userCustoms().filter((c) => c.id !== id));
+  }
+
+  /** The chain setup as it is right now. */
+  get snapshot(): PresetState {
+    return sanitizeState({
+      steps: this.steps,
+      order: this.order,
+      marks: this.selectedMarks,
+      release: this.release,
+      debugOnly: this.debugOnly,
+      buildArgs: this.buildArgs,
+      pytestArgs: this.pytestArgs,
+      stepArgs: this.stepArgs,
+    });
+  }
+
+  /** Puts a saved setup back. Marks that no longer exist are skipped; returns them so the user can be told. */
+  async applyState(state: Partial<PresetState>): Promise<string[]> {
+    const s = sanitizeState(state, this.marks);
+    const skipped = (state.marks ?? []).filter((m) => !s.marks.includes(m));
+    await this.state.update(KEYS.steps, s.steps);
+    await this.setOrder(s.order);
+    await this.state.update(KEYS.selectedMarks, s.marks);
+    await this.setRelease(s.release);
+    await this.setDebugOnly(s.debugOnly);
+    await this.state.update(KEYS.buildArgs, s.buildArgs);
+    await this.state.update(KEYS.pytestArgs, s.pytestArgs);
+    await this.state.update(KEYS.stepArgs, s.stepArgs);
+    return skipped;
+  }
+
+  get presets(): Preset[] {
+    return this.state.get<Preset[]>(KEYS.presets, []);
+  }
+  addPreset(name: string) {
+    return this.state.update(KEYS.presets, [...this.presets, { ...this.snapshot, id: newPresetId(), name: name.trim() }]);
+  }
+  /** Replaces a preset's contents with the current setup (its name stays). */
+  overwritePreset(id: string) {
+    return this.state.update(KEYS.presets, this.presets.map((p) => (p.id === id ? { ...this.snapshot, id, name: p.name } : p)));
+  }
+  renamePreset(id: string, name: string) {
+    return this.state.update(KEYS.presets, this.presets.map((p) => (p.id === id ? { ...p, name: name.trim() } : p)));
+  }
+  removePreset(id: string) {
+    return this.state.update(KEYS.presets, this.presets.filter((p) => p.id !== id));
   }
 
   get history(): HistoryEntry[] {

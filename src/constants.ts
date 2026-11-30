@@ -134,11 +134,12 @@ interface StepDef {
   verbatim?: string;
 }
 
-export type Section = "modifier" | "command" | "tool" | "custom" | "history";
+export type Section = "modifier" | "command" | "preset" | "tool" | "custom" | "history";
 
 export const SECTIONS: { id: Section; title: string; hint: string; icon: string; color: string }[] = [
   { id: "modifier", title: "Modifiers", hint: "start of chain + flags for test", icon: "settings-gear", color: "charts.yellow" },
   { id: "command", title: "Commands", hint: "checked commands run in this order", icon: "checklist", color: "charts.blue" },
+  { id: "preset", title: "Presets", hint: "saved chain setups, click to load", icon: "bookmark", color: "terminal.ansiCyan" },
   { id: "tool", title: "Tools", hint: "run on their own, never chained", icon: "tools", color: "charts.purple" },
   { id: "custom", title: "Custom", hint: "your own shell commands", icon: "terminal-bash", color: "charts.green" },
   { id: "history", title: "History", hint: "recently run, click to run again", icon: "history", color: "charts.orange" },
