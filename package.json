@@ -2,7 +2,7 @@
   "name": "bilbo-vscode",
   "displayName": "Bilbo",
   "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
-  "version": "0.4.9",
+  "version": "0.5.0",
   "publisher": "local",
   "license": "MIT",
   "private": true,
@@ -218,6 +218,38 @@
         "icon": "$(terminal-view-icon)"
       },
       {
+        "command": "bilbo.addStepArg",
+        "title": "Add Extra Argument…",
+        "category": "Bilbo",
+        "icon": "$(add)"
+      },
+      {
+        "command": "bilbo.editStepArg",
+        "title": "Edit Extra Argument…",
+        "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.removeStepArg",
+        "title": "Remove Extra Argument",
+        "category": "Bilbo",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "bilbo.moveStepUp",
+        "title": "Move Up (Run Earlier)",
+        "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.moveStepDown",
+        "title": "Move Down (Run Later)",
+        "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.resetOrder",
+        "title": "Reset Command Order",
+        "category": "Bilbo"
+      },
+      {
         "command": "bilbo.promoteHistory",
         "title": "Save as Custom Command…",
         "category": "Bilbo",
@@ -274,6 +306,26 @@
         },
         {
           "command": "bilbo.promoteHistory",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.addStepArg",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.editStepArg",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.removeStepArg",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.moveStepUp",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.moveStepDown",
           "when": "false"
         }
       ],
@@ -377,6 +429,31 @@
           "command": "bilbo.runHistory",
           "when": "view == bilbo.panel && viewItem == history.entry",
           "group": "inline"
+        },
+        {
+          "command": "bilbo.addStepArg",
+          "when": "view == bilbo.panel && viewItem =~ /^step\\.[\\w-]+\\.args/",
+          "group": "inline@0"
+        },
+        {
+          "command": "bilbo.removeStepArg",
+          "when": "view == bilbo.panel && viewItem == step.arg",
+          "group": "inline"
+        },
+        {
+          "command": "bilbo.moveStepUp",
+          "when": "view == bilbo.panel && viewItem =~ /\\.movable/",
+          "group": "1_order@1"
+        },
+        {
+          "command": "bilbo.moveStepDown",
+          "when": "view == bilbo.panel && viewItem =~ /\\.movable/",
+          "group": "1_order@2"
+        },
+        {
+          "command": "bilbo.resetOrder",
+          "when": "view == bilbo.panel && viewItem == group.command",
+          "group": "1_order"
         },
         {
           "command": "bilbo.promoteHistory",

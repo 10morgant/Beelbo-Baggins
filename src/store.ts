@@ -7,6 +7,8 @@ import {
   DEFAULT_STEPS,
   mergeUnique,
   splitArgs,
+  commandOrder,
+  splitStepArgs,
   type ChainExtras,
   type StepId,
 } from "./core";
@@ -23,6 +25,8 @@ const KEYS = {
   pytestArgs: "bilbo.pytestArgs",
   customCommands: "bilbo.customCommands",
   history: "bilbo.history",
+  stepArgs: "bilbo.stepArgs",
+  stepOrder: "bilbo.stepOrder",
 };
 
 /**
@@ -130,7 +134,38 @@ export class Store {
     } catch {
       /* ignore */
     }
-    return { buildArgs, debugOnly: this.debugOnly };
+    let stepArgs: ChainExtras["stepArgs"] = {};
+    try {
+      stepArgs = splitStepArgs(this.stepArgs);
+    } catch {
+      /* ignore */
+    }
+    return { buildArgs, debugOnly: this.debugOnly, stepArgs, order: this.order };
+  }
+
+  /** Extra arguments added with the `+` button, per command; each entry is one line such as `-p foo`. */
+  get stepArgs(): Record<string, string[]> {
+    return this.state.get<Record<string, string[]>>(KEYS.stepArgs, {});
+  }
+  argsOf(id: StepId): string[] {
+    return this.stepArgs[id] ?? [];
+  }
+  addStepArg(id: StepId, text: string) {
+    return this.state.update(KEYS.stepArgs, { ...this.stepArgs, [id]: [...this.argsOf(id), text.trim()] });
+  }
+  updateStepArg(id: StepId, index: number, text: string) {
+    return this.state.update(KEYS.stepArgs, { ...this.stepArgs, [id]: this.argsOf(id).map((a, i) => (i === index ? text.trim() : a)) });
+  }
+  removeStepArg(id: StepId, index: number) {
+    return this.state.update(KEYS.stepArgs, { ...this.stepArgs, [id]: this.argsOf(id).filter((_, i) => i !== index) });
+  }
+
+  /** Run order of the chained commands (always complete, `test` last). */
+  get order(): StepId[] {
+    return commandOrder(this.state.get<string[]>(KEYS.stepOrder, [])).map((s) => s.id);
+  }
+  setOrder(order: readonly StepId[]) {
+    return this.state.update(KEYS.stepOrder, [...order]);
   }
 
   /** The `release` sub-option of the build step. */

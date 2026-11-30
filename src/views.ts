@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { buildChain, chainWarnings, formatCommand, SECTIONS, splitArgs, STEPS, visibleSections, type Section, type Step } from "./core";
+import { buildChain, chainWarnings, commandOrder, formatCommand, moveStep, SECTIONS, splitArgs, STEPS, visibleSections, type Section, type Step, type StepId } from "./core";
 import { TOOL } from "./constants";
 import type { CustomCommand } from "./custom";
 import { ago, type HistoryEntry } from "./history";
@@ -16,7 +16,39 @@ export type Node =
   | { kind: "buildArgs" }
   | { kind: "debugOnly" }
   | { kind: "args" }
+  | { kind: "stepArg"; step: StepId; index: number; text: string }
   | { kind: "run" };
+
+/** The type used to carry a dragged command between rows of the commands view. */
+const STEP_MIME = "application/vnd.code.tree.bilbo.step";
+
+/** Drag a command onto another to run it just before that one. `test` can't be moved and always stays last. */
+export class StepDragController implements vscode.TreeDragAndDropController<Node> {
+  readonly dragMimeTypes = [STEP_MIME];
+  readonly dropMimeTypes = [STEP_MIME];
+
+  constructor(
+    private readonly store: Store,
+    private readonly changed: () => void,
+  ) {}
+
+  handleDrag(source: readonly Node[], data: vscode.DataTransfer) {
+    const [node] = source;
+    if (source.length === 1 && node.kind === "step" && node.step.section === "command" && node.step.chain && node.step.id !== "test") {
+      data.set(STEP_MIME, new vscode.DataTransferItem(node.step.id));
+    }
+  }
+
+  async handleDrop(target: Node | undefined, data: vscode.DataTransfer) {
+    const id = (await data.get(STEP_MIME)?.asString()) as StepId | undefined;
+    if (!id) return;
+    // Dropping on a command puts the dragged one before it; anywhere else in the section sends it to the end (before test).
+    const before = target?.kind === "step" && target.step.section === "command" ? target.step.id : undefined;
+    if (!before && !(target?.kind === "group" && target.id === "command") && target?.kind !== "run") return;
+    await this.store.setOrder(moveStep(this.store.order, id, before));
+    this.changed();
+  }
+}
 
 export class PanelProvider implements vscode.TreeDataProvider<Node> {
   private readonly changed = new vscode.EventEmitter<void>();
@@ -38,7 +70,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
 
   private sectionChildren(id: Section): Node[] {
     return [
-      ...STEPS.filter((s) => s.section === id).map((step): Node => ({ kind: "step", step })),
+      ...(id === "command" ? commandOrder(this.store.order) : STEPS.filter((s) => s.section === id)).map((step): Node => ({ kind: "step", step })),
       ...(id === "command" && STEPS.some((s) => s.chain && s.section === "command") ? [{ kind: "run" } as Node] : []),
       ...(id === "custom" ? this.store.customs.map((command): Node => ({ kind: "custom", command })) : []),
       ...(id === "history" ? this.store.history.map((entry): Node => ({ kind: "history", entry })) : []),
@@ -55,13 +87,13 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
       ]);
     }
     if (node.kind === "group") return this.sectionChildren(node.id);
-    if (node.kind === "step" && node.step.id === "build") {
-      return [{ kind: "release" }, { kind: "buildArgs" }];
+    if (node.kind !== "step") return [];
+    const extra = this.store.argsOf(node.step.id).map((text, index): Node => ({ kind: "stepArg", step: node.step.id, index, text }));
+    if (node.step.id === "build") return [{ kind: "release" }, { kind: "buildArgs" }, ...extra];
+    if (node.step.id === "test") {
+      return [{ kind: "debugOnly" }, { kind: "args" }, ...extra, ...this.store.marks.map((name): Node => ({ kind: "mark", name }))];
     }
-    if (node.kind === "step" && node.step.id === "test") {
-      return [{ kind: "debugOnly" }, { kind: "args" }, ...this.store.marks.map((name): Node => ({ kind: "mark", name }))];
-    }
-    return [];
+    return extra;
   }
 
   getTreeItem(node: Node): vscode.TreeItem {
@@ -112,7 +144,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         return item;
       }
       case "step": {
-        const hasChildren = node.step.id === "build" || node.step.id === "test";
+        const hasChildren = node.step.id === "build" || node.step.id === "test" || this.store.argsOf(node.step.id).length > 0;
         const item = new vscode.TreeItem(
           node.step.label,
           hasChildren ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None,
@@ -120,10 +152,12 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         item.id = `step.${node.step.id}`;
         // `.runnable` adds the inline run button; the plain `step.<id>` value is kept for other menus.
         // Tools also get ".tool", which adds the "open in new terminal" button.
-        item.contextValue = `step.${node.step.id}${node.step.standalone ? ".runnable" : ""}${node.step.section === "tool" ? ".tool" : ""}`;
+        // Chained commands also get ".args" (the + button) and ".movable" (Move Up/Down), except `test`, which stays last.
+        const chained = node.step.chain && node.step.section === "command";
+        item.contextValue = `step.${node.step.id}${chained ? ".args" : ""}${chained && node.step.id !== "test" ? ".movable" : ""}${node.step.standalone ? ".runnable" : ""}${node.step.section === "tool" ? ".tool" : ""}`;
         item.iconPath = new vscode.ThemeIcon(node.step.icon, new vscode.ThemeColor(node.step.color));
         if (node.step.chain) {
-          const ordered = STEPS.filter((s) => s.chain && s.section === "command");
+          const ordered = commandOrder(this.store.order);
           const order = ordered.indexOf(node.step) + 1;
           item.description = order ? `${order}. ${node.step.description}` : node.step.description;
           item.checkboxState = this.store.steps.includes(node.step.id)
@@ -141,6 +175,15 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         item.tooltip = `Extra arguments appended to \`${TOOL.name} ${TOOL.commands.test}\`, e.g. -k dhcp -x -v tests/knockoff_system`;
         item.iconPath = new vscode.ThemeIcon("edit", new vscode.ThemeColor("charts.yellow"));
         item.command = { command: "bilbo.editPytestArgs", title: "Edit pytest args" };
+        return item;
+      }
+      case "stepArg": {
+        const item = new vscode.TreeItem(node.text);
+        item.id = `step.${node.step}.arg.${node.index}.${node.text}`;
+        item.tooltip = `Appended to the ${node.step} command. Click to edit, or use the trash button to remove it.`;
+        item.iconPath = new vscode.ThemeIcon("add", new vscode.ThemeColor("charts.yellow"));
+        item.contextValue = "step.arg";
+        item.command = { command: "bilbo.editStepArg", title: "Edit argument", arguments: [node] };
         return item;
       }
       case "buildArgs": {
@@ -175,7 +218,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         const item = new vscode.TreeItem("Run");
         item.id = "run";
         item.description = chain.length ? formatCommand(chain) : "nothing enabled";
-        const warnings = chainWarnings(this.store.steps);
+        const warnings = chainWarnings(this.store.steps, this.store.order);
         item.tooltip = chain.length ? `One chained invocation:\n${formatCommand(chain)}` : undefined;
         if (warnings.length) {
           item.description += `  ⚠ ${warnings[0]}`;

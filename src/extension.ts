@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { toolExecutable, buildChain, singleCommand, chainWarnings, modifierCommands, runButtonTooltip, isValidDeviceName, listTestFiles, listTestFolders, isValidMarkName, pytestArgsError, splitArgs, testArgsForPaths, type ChainExtras } from "./core";
+import { toolExecutable, buildChain, singleCommand, chainWarnings, modifierCommands, runButtonTooltip, isValidDeviceName, listTestFiles, listTestFolders, isValidMarkName, pytestArgsError, splitArgs, splitStepArgs, shiftStep, testArgsForPaths, type ChainExtras } from "./core";
 import { currentBranch, gitHeadPath } from "./runner";
 import { readDeviceInfo, setDeviceArgs } from "./toolAdapter";
 import { customError, type CustomCommand } from "./custom";
@@ -16,7 +16,7 @@ import { DeviceView } from "./deviceView";
 import { DevicesProvider, type DeviceNode } from "./devicesView";
 import { clampHistorySize, entryCommandLine, type HistoryEntry } from "./history";
 import { TestLens } from "./testLens";
-import { PanelProvider, type Node } from "./views";
+import { PanelProvider, StepDragController, type Node } from "./views";
 
 const ADD_DEVICE = "$(add) Add new device…";
 
@@ -58,12 +58,16 @@ export function activate(context: vscode.ExtensionContext) {
   runButton.show();
   const updateRunButton = () => {
     const chain = buildChain(store.steps, store.selectedMarks, store.release, safeSplit(store.pytestArgs), [], store.extras);
-    runButton.tooltip = runButtonTooltip(chain, chainWarnings(store.steps));
+    runButton.tooltip = runButtonTooltip(chain, chainWarnings(store.steps, store.order));
   };
   panel.onDidChangeTreeData(updateRunButton);
   updateRunButton();
 
-  const treeView = vscode.window.createTreeView("bilbo.panel", { treeDataProvider: panel, manageCheckboxStateManually: true });
+  const treeView = vscode.window.createTreeView("bilbo.panel", {
+    treeDataProvider: panel,
+    manageCheckboxStateManually: true,
+    dragAndDropController: new StepDragController(store, () => panel.refresh()),
+  });
 
   async function requireFolder(): Promise<string | undefined> {
     const folder = store.folder;
@@ -299,7 +303,9 @@ export function activate(context: vscode.ExtensionContext) {
     const build = expand(store.buildArgs);
     if (pytest === undefined || build === undefined) return;
     try {
-      return { pytest: splitArgs(pytest), extras: { ...store.extras, buildArgs: splitArgs(build) } };
+      const stepArgs = splitStepArgs(store.stepArgs, expand);
+      if (!stepArgs) return;
+      return { pytest: splitArgs(pytest), extras: { ...store.extras, buildArgs: splitArgs(build), stepArgs } };
     } catch (e) {
       vscode.window.showErrorMessage(`Not running: ${(e as Error).message}.`);
     }
@@ -316,7 +322,7 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.window.showInformationMessage("Check at least one command under “Commands” first.");
       return;
     }
-    const [warning] = chainWarnings(enabled);
+    const [warning] = chainWarnings(enabled, store.order);
     if (warning) {
       vscode.window.showWarningMessage(`Not running: ${warning}.`);
       return;
@@ -508,6 +514,44 @@ export function activate(context: vscode.ExtensionContext) {
     else await runToolInNewTerminal(folder, node.step.label, [...(node.step.command ?? [node.step.id])]);
   }
 
+  async function addStepArg(node?: Node) {
+    if (node?.kind !== "step") return;
+    const text = await vscode.window.showInputBox({
+      title: `Extra argument for ${node.step.label}`,
+      prompt: `Appended to the ${node.step.label} command (one or several words). Variables: ${variableHelp()}.`,
+      placeHolder: node.step.id === "test" ? "-k dhcp" : "-p offbrand_container",
+      validateInput: (v) => (v.trim() ? pytestArgsError(v) : "Enter an argument"),
+    });
+    if (text === undefined) return;
+    await store.addStepArg(node.step.id, text);
+    panel.refresh();
+  }
+
+  async function editStepArg(node?: Node) {
+    if (node?.kind !== "stepArg") return;
+    const text = await vscode.window.showInputBox({
+      title: `Edit extra argument for ${node.step}`,
+      prompt: `Variables: ${variableHelp()}.`,
+      value: node.text,
+      validateInput: (v) => (v.trim() ? pytestArgsError(v) : "Enter an argument (use the trash button to remove it)"),
+    });
+    if (text === undefined) return;
+    await store.updateStepArg(node.step, node.index, text);
+    panel.refresh();
+  }
+
+  async function removeStepArg(node?: Node) {
+    if (node?.kind !== "stepArg") return;
+    await store.removeStepArg(node.step, node.index);
+    panel.refresh();
+  }
+
+  async function shift(node: Node | undefined, delta: -1 | 1) {
+    if (node?.kind !== "step") return;
+    await store.setOrder(shiftStep(store.order, node.step.id, delta));
+    panel.refresh();
+  }
+
   async function editPytestArgs() {
     const value = await vscode.window.showInputBox({
       title: "Extra pytest arguments",
@@ -605,6 +649,15 @@ export function activate(context: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand("bilbo.addMark", addMark),
     vscode.commands.registerCommand("bilbo.editPytestArgs", editPytestArgs),
+    vscode.commands.registerCommand("bilbo.addStepArg", addStepArg),
+    vscode.commands.registerCommand("bilbo.editStepArg", editStepArg),
+    vscode.commands.registerCommand("bilbo.removeStepArg", removeStepArg),
+    vscode.commands.registerCommand("bilbo.moveStepUp", (node?: Node) => shift(node, -1)),
+    vscode.commands.registerCommand("bilbo.moveStepDown", (node?: Node) => shift(node, 1)),
+    vscode.commands.registerCommand("bilbo.resetOrder", async () => {
+      await store.setOrder([]);
+      panel.refresh();
+    }),
     vscode.commands.registerCommand("bilbo.editBuildArgs", editBuildArgs),
     vscode.commands.registerCommand("bilbo.runStepNewTerminal", runStepInNewTerminal),
     vscode.commands.registerCommand("bilbo.selectPanels", selectPanels),

@@ -34,6 +34,12 @@ A **Devices** view in the Bilbo side bar lists every device (the built-in ones a
 ### History
 A **History** section in the commands view remembers recently run chains and commands (including custom ones). Click an entry to run it again; the button on the heading clears it. The save button on an entry turns it into a custom command (you can edit the name and the line first). History keeps what actually ran, so any variables (see below) are already filled in. How many are kept is a setting (see below).
 
+### Extra arguments per command
+Hover a command (clean, build, bundle, sync, test) and press **+** to add an extra argument. It shows as a row under the command and is appended to that command when it runs (for `test`, with the pytest arguments, before the marks). One entry can hold several words (`-p foo -q`). Click a row to edit it, or press its trash button to remove it. Variables work here too (see Custom commands). These are in addition to the existing *build args* and *pytest args* rows.
+
+### Change the order commands run in
+Drag a command onto another to run it just before that one (drop on `test`, or on the Commands heading, to make it the last one before `test`). Or right-click a command → **Move Up / Move Down**; right-click the **Commands** heading → **Reset Command Order**. `test` can't be moved and always runs last, because bilbo hands everything after `test` to pytest. Modifiers always run first. The numbers in the list and the Run row show the new order, and you get a warning for orders that make little sense (bundle before build, clean after build).
+
 ### Run test files
 Right-click one or more test files **or folders** under `testing/tests` (in the Explorer or an editor), or press the bee in the title bar of an open test file. It runs your ticked commands with those files added.
 

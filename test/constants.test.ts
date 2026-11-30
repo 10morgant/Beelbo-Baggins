@@ -62,6 +62,22 @@ describe("constants.ts is the single source of editable values", () => {
     for (const p of Object.values(constants.SETTINGS.panels)) expect(whens).toContain(`config.${p.key}`);
   });
 
+  test("the menu patterns in package.json match the tree rows they are meant for", () => {
+    const pkg = JSON.parse(readFileSync(path.resolve(srcDir, "../package.json"), "utf8"));
+    const rx = (cmd: string) => {
+      const when: string = pkg.contributes.menus["view/item/context"].find((m: { command: string }) => m.command === cmd).when;
+      return new RegExp(/=~ \/(.*)\/$/.exec(when)![1]);
+    };
+    // contextValue as built in views.ts: step.<id>[.args][.movable][.runnable][.tool]
+    expect(rx("bilbo.addStepArg").test("step.build.args.movable.runnable")).toBe(true);
+    expect(rx("bilbo.addStepArg").test("step.test.args.runnable")).toBe(true);
+    expect(rx("bilbo.addStepArg").test("step.git-status.runnable.tool")).toBe(false);
+    expect(rx("bilbo.addStepArg").test("step.arg")).toBe(false);
+    expect(rx("bilbo.moveStepUp").test("step.sync.args.movable.runnable")).toBe(true);
+    expect(rx("bilbo.moveStepUp").test("step.test.args.runnable")).toBe(false);
+    expect(rx("bilbo.runStep").test("step.sync.args.movable.runnable")).toBe(true);
+  });
+
   test("every built-in device has an id in the device map", () => {
     for (const d of constants.BUILTIN_DEVICES) expect(links.deviceUrl(d)).toBeDefined();
   });

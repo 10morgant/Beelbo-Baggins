@@ -10,6 +10,10 @@ import {
   SECTIONS,
   STEPS,
   chainWarnings,
+  commandOrder,
+  moveStep,
+  shiftStep,
+  splitStepArgs,
   shellQuote,
   splitArgs,
   pytestArgsError,
@@ -405,5 +409,57 @@ describe("modifierCommands", () => {
   test("ticked modifiers' commands in order, nothing else", () => {
     expect(modifierCommands(["build", "skip-jeff", "skip-jenkins", "test"])).toEqual(["skip-jenkins", "skip-jeff"]);
     expect(modifierCommands(["build"])).toEqual([]);
+  });
+});
+
+describe("command order", () => {
+  const ids = (saved?: string[]) => commandOrder(saved).map((s) => s.id);
+  test("default is STEP_DEFS order, test last", () => expect(ids()).toEqual(["clean", "build", "bundle", "sync", "test"]));
+  test("saved order wins; unknown and duplicate ids are dropped, missing ones follow", () =>
+    expect(ids(["sync", "nope", "sync", "clean"])).toEqual(["sync", "clean", "build", "bundle", "test"]));
+  test("test stays last even if saved earlier", () => expect(ids(["test", "sync"]).at(-1)).toBe("test"));
+
+  test("moveStep puts a command before another, or at the end but before test", () => {
+    expect(moveStep([], "sync", "build")).toEqual(["clean", "sync", "build", "bundle", "test"]);
+    expect(moveStep([], "clean")).toEqual(["build", "bundle", "sync", "clean", "test"]);
+    expect(moveStep([], "clean", "test")).toEqual(["build", "bundle", "sync", "clean", "test"]);
+  });
+  test("test can't be moved, and nothing can go after it", () => {
+    expect(moveStep([], "test", "clean")).toEqual(["clean", "build", "bundle", "sync", "test"]);
+    expect(moveStep([], "sync", "test").at(-1)).toBe("test");
+  });
+  test("shiftStep moves one place and stops at the ends", () => {
+    expect(shiftStep([], "build", -1)).toEqual(["build", "clean", "bundle", "sync", "test"]);
+    expect(shiftStep([], "build", 1)).toEqual(["clean", "bundle", "build", "sync", "test"]);
+    expect(shiftStep([], "clean", -1)).toEqual(["clean", "build", "bundle", "sync", "test"]);
+    expect(shiftStep([], "sync", 1)).toEqual(["clean", "build", "bundle", "sync", "test"]);
+    expect(shiftStep([], "test", -1)).toEqual(["clean", "build", "bundle", "sync", "test"]);
+  });
+  test("the chain follows the order, modifiers stay first, test stays last", () => {
+    const order = ["sync", "build"];
+    expect(buildChain(["skip-jenkins", "build", "sync", "test"], [], false, [], [], { order })).toEqual([
+      "skip-jenkins", "sync", "build", "test", "--", "--skip-jenkins-tests",
+    ]);
+  });
+  test("warnings follow the order", () => {
+    expect(chainWarnings(["build", "bundle"], ["bundle", "build"])).toHaveLength(1);
+    expect(chainWarnings(["clean", "build"], ["build", "clean"])).toHaveLength(1);
+    expect(chainWarnings(["clean", "build", "bundle"])).toEqual([]);
+  });
+});
+
+describe("extra arguments per command", () => {
+  test("are appended to their command; test's go with the pytest arguments, before the marks", () => {
+    const stepArgs = { sync: ["--dry-run"], build: ["-p", "x"], test: ["-k", "dhcp"] };
+    expect(buildChain(["build", "sync", "test"], ["smoke"], false, ["-x"], [], { buildArgs: ["-q"], stepArgs })).toEqual([
+      "build", "-q", "-p", "x", "sync", "--dry-run", "test", "--", "-x", "-k", "dhcp", "-m", "smoke",
+    ]);
+  });
+  test("a command run alone gets its own", () =>
+    expect(singleCommand("sync", ["sync"], [], false, [], { stepArgs: { sync: ["--dry-run"] } })).toEqual(["sync", "--dry-run"]));
+  test("splitStepArgs splits each entry and can rewrite it first", () => {
+    expect(splitStepArgs({ build: ["-p a", "-q"] })).toEqual({ build: ["-p", "a", "-q"] });
+    expect(splitStepArgs({ build: ["{x}"] }, (e) => e.replace("{x}", "1 2"))).toEqual({ build: ["1", "2"] });
+    expect(splitStepArgs({ build: ["a"] }, () => undefined)).toBeUndefined();
   });
 });
