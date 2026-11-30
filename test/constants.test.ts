@@ -47,6 +47,21 @@ describe("constants.ts is the single source of editable values", () => {
     }
   });
 
+  test("the settings in constants.ts are declared in package.json with the same defaults", () => {
+    const pkg = JSON.parse(readFileSync(path.resolve(srcDir, "../package.json"), "utf8"));
+    const props = pkg.contributes.configuration.properties;
+    expect(props[constants.SETTINGS.historySize.key].default).toBe(constants.SETTINGS.historySize.default);
+    expect(props[constants.SETTINGS.historySize.key].maximum).toBe(constants.SETTINGS.historySize.max);
+    expect(props[constants.SETTINGS.testCodeLens.key].default).toBe(constants.SETTINGS.testCodeLens.default);
+    for (const p of Object.values(constants.SETTINGS.panels)) expect(props[p.key].default).toBe(p.default);
+  });
+
+  test("each panel setting gates a view through its when clause", () => {
+    const pkg = JSON.parse(readFileSync(path.resolve(srcDir, "../package.json"), "utf8"));
+    const whens = pkg.contributes.views.bilbo.map((v: { when?: string }) => v.when);
+    for (const p of Object.values(constants.SETTINGS.panels)) expect(whens).toContain(`config.${p.key}`);
+  });
+
   test("every built-in device has an id in the device map", () => {
     for (const d of constants.BUILTIN_DEVICES) expect(links.deviceUrl(d)).toBeDefined();
   });

@@ -2,15 +2,19 @@ import * as vscode from "vscode";
 import { buildChain, chainWarnings, formatCommand, SECTIONS, splitArgs, STEPS, visibleSections, type Section, type Step } from "./core";
 import { TOOL } from "./constants";
 import type { CustomCommand } from "./custom";
+import { ago, type HistoryEntry } from "./history";
 import type { Store } from "./store";
 
 export type Node =
   | { kind: "group"; id: Section }
   | { kind: "spacer"; n: number }
+  | { kind: "history"; entry: HistoryEntry }
   | { kind: "custom"; command: CustomCommand }
   | { kind: "mark"; name: string }
   | { kind: "step"; step: Step }
   | { kind: "release" }
+  | { kind: "buildArgs" }
+  | { kind: "debugOnly" }
   | { kind: "args" }
   | { kind: "run" };
 
@@ -37,6 +41,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
       ...STEPS.filter((s) => s.section === id).map((step): Node => ({ kind: "step", step })),
       ...(id === "command" && STEPS.some((s) => s.chain && s.section === "command") ? [{ kind: "run" } as Node] : []),
       ...(id === "custom" ? this.store.customs.map((command): Node => ({ kind: "custom", command })) : []),
+      ...(id === "history" ? this.store.history.map((entry): Node => ({ kind: "history", entry })) : []),
     ];
   }
 
@@ -44,17 +49,17 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
     if (!node) {
       // Sections are real parents; an empty row between them stands in for spacing.
       // A section with nothing in it is left out altogether.
-      return visibleSections(this.store.customs.length).flatMap((id, i): Node[] => [
+      return visibleSections(this.store.customs.length, this.store.history.length).flatMap((id, i): Node[] => [
         ...(i > 0 ? [{ kind: "spacer", n: i } as Node] : []),
         { kind: "group", id },
       ]);
     }
     if (node.kind === "group") return this.sectionChildren(node.id);
     if (node.kind === "step" && node.step.id === "build") {
-      return [{ kind: "release" }];
+      return [{ kind: "release" }, { kind: "buildArgs" }];
     }
     if (node.kind === "step" && node.step.id === "test") {
-      return [{ kind: "args" }, ...this.store.marks.map((name): Node => ({ kind: "mark", name }))];
+      return [{ kind: "debugOnly" }, { kind: "args" }, ...this.store.marks.map((name): Node => ({ kind: "mark", name }))];
     }
     return [];
   }
@@ -73,6 +78,17 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
       case "spacer": {
         const item = new vscode.TreeItem("\u00a0", vscode.TreeItemCollapsibleState.None);
         item.id = `spacer.${node.n}`;
+        return item;
+      }
+      case "history": {
+        const e = node.entry;
+        const item = new vscode.TreeItem(e.label, vscode.TreeItemCollapsibleState.None);
+        item.id = `history.${e.at}`;
+        item.description = ago(e.at);
+        item.tooltip = `${e.args ? formatCommand(e.args) : e.line}\n\nClick to run again`;
+        item.iconPath = new vscode.ThemeIcon("history", new vscode.ThemeColor("charts.orange"));
+        item.contextValue = "history.entry";
+        item.command = { command: "bilbo.runHistory", title: "Run again", arguments: [node] };
         return item;
       }
       case "custom": {
@@ -103,7 +119,8 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         );
         item.id = `step.${node.step.id}`;
         // `.runnable` adds the inline run button; the plain `step.<id>` value is kept for other menus.
-        item.contextValue = `step.${node.step.id}${node.step.standalone ? ".runnable" : ""}`;
+        // Tools also get ".tool", which adds the "open in new terminal" button.
+        item.contextValue = `step.${node.step.id}${node.step.standalone ? ".runnable" : ""}${node.step.section === "tool" ? ".tool" : ""}`;
         item.iconPath = new vscode.ThemeIcon(node.step.icon, new vscode.ThemeColor(node.step.color));
         if (node.step.chain) {
           const ordered = STEPS.filter((s) => s.chain && s.section === "command");
@@ -113,7 +130,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
             ? vscode.TreeItemCheckboxState.Checked
             : vscode.TreeItemCheckboxState.Unchecked;
         } else {
-          item.description = node.step.description;
+          item.description = node.step.verbatim ?? node.step.description;
         }
         return item;
       }
@@ -124,6 +141,23 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         item.tooltip = `Extra arguments appended to \`${TOOL.name} ${TOOL.commands.test}\`, e.g. -k dhcp -x -v tests/knockoff_system`;
         item.iconPath = new vscode.ThemeIcon("edit", new vscode.ThemeColor("charts.yellow"));
         item.command = { command: "bilbo.editPytestArgs", title: "Edit pytest args" };
+        return item;
+      }
+      case "buildArgs": {
+        const item = new vscode.TreeItem("build args");
+        item.id = "step.build.args";
+        item.description = this.store.buildArgs || "none — click to add";
+        item.tooltip = `Extra arguments appended to \`${TOOL.name} ${TOOL.commands.build}\` (after ${TOOL.flags.release}), e.g. -p offbrand_container`;
+        item.iconPath = new vscode.ThemeIcon("edit", new vscode.ThemeColor("charts.yellow"));
+        item.command = { command: "bilbo.editBuildArgs", title: "Edit build args" };
+        return item;
+      }
+      case "debugOnly": {
+        const item = new vscode.TreeItem("debug only");
+        item.id = "step.test.debugOnly";
+        item.description = `${TOOL.flags.debugOnly} before the rest of the arguments`;
+        item.iconPath = new vscode.ThemeIcon("bug", new vscode.ThemeColor("charts.red"));
+        item.checkboxState = this.store.debugOnly ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
         return item;
       }
       case "release": {
@@ -137,7 +171,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         return item;
       }
       case "run": {
-        const chain = buildChain(this.store.steps, this.store.selectedMarks, this.store.release, this.pytestArgs());
+        const chain = buildChain(this.store.steps, this.store.selectedMarks, this.store.release, this.pytestArgs(), [], this.store.extras);
         const item = new vscode.TreeItem("Run");
         item.id = "run";
         item.description = chain.length ? formatCommand(chain) : "nothing enabled";

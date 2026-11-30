@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { TOOL } from "../src/constants";
-import { parseInfoJson, parseStatus, readDeviceInfo, setDevice, setDeviceArgs, statusFile } from "../src/toolAdapter";
+import { execTool } from "../src/runner";
+import { parseInfoJson, parseStatus, readDeviceInfo, setDeviceArgs, statusFile } from "../src/toolAdapter";
 
 describe("parseStatus", () => {
   test("reads what bilbo writes", () =>
@@ -23,6 +24,11 @@ describe("parseStatus", () => {
 describe("set", () => {
   test("the arguments come from the TOOL constants", () =>
     expect(setDeviceArgs("sensor-board")).toEqual([TOOL.commands.setDevice, "sensor-board"]));
+});
+
+describe("set with modifiers first", () => {
+  test("leading commands run ahead of set-device in the same call", () =>
+    expect(setDeviceArgs("x", ["skip-jenkins", "skip-jeff"])).toEqual(["skip-jenkins", "skip-jeff", TOOL.commands.setDevice, "x"]));
 });
 
 describe("get", () => {
@@ -53,16 +59,16 @@ live("against the real tool", () => {
   });
 
   test("setDevice then both sources agree", async () => {
-    expect(await setDevice(folder, "sensor-board")).toEqual({ ok: true, message: "" });
+    expect((await execTool(folder, setDeviceArgs("sensor-board"))).code).toBe(0);
     const fromFile = await readDeviceInfo(folder, "file");
     expect(fromFile.device).toBe("sensor-board");
     expect(fromFile.firmware).toBe("BACK_TO_THE_FUTURE_PART_III_THE_FINAL_FRONTIER_SPECIAL_EDITION");
     expect(await readDeviceInfo(folder, "command")).toEqual(fromFile);
   });
 
-  test("a failing tool call reports its own output", async () => {
-    const r = await setDevice(path.join(folder, "missing"), "x");
-    expect(r.ok).toBe(false);
-    expect(r.message).toContain(`${TOOL.name} ${TOOL.commands.setDevice} failed`);
+  test("modifiers run before the device is set, in one call", async () => {
+    expect((await execTool(folder, setDeviceArgs("sim-local", ["skip-jenkins", "skip-jeff"]))).code).toBe(0);
+    const info = await execTool(folder, ["get-info", "--json"]);
+    expect(JSON.parse(info.stdout)).toMatchObject({ device: "sim-local", skip_jenkins: true, skip_jeff: true });
   });
 });

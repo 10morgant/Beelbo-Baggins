@@ -4,6 +4,8 @@ export interface CardState {
   folderSet: boolean;
   device?: string;
   firmware?: string;
+  /** While the device is being changed: what is happening. Shows a spinner and a placeholder for the firmware. */
+  loading?: string;
   /** The chosen bilbo folder. */
   folder?: string;
   /** Git branch of that folder and the Jira ticket found in its name. */
@@ -13,11 +15,12 @@ export interface CardState {
   links?: { all: string; device?: string; jira?: string; branch?: string; pr?: string };
 }
 
-export type CardTone = "none" | "ok" | "warn" | "idle";
+export type CardTone = "none" | "ok" | "warn" | "idle" | "loading";
 
 /** ok: device and firmware known; warn: device set but firmware unknown; idle: nothing chosen yet. */
 export function cardTone(s: CardState): CardTone {
   if (!s.folderSet) return "none";
+  if (s.loading) return "loading";
   if (!s.device) return "idle";
   return !s.firmware || s.firmware === "unknown" ? "warn" : "ok";
 }
@@ -37,11 +40,12 @@ const ICONS = {
   branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-12 7"/>',
   ticket: '<path d="M3 8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2a2 2 0 0 0 0 4v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2a2 2 0 0 0 0-4z"/><path d="M14 7v10"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',
+  spinner: '<path d="M12 3a9 9 0 1 0 9 9"/>',
   swap: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
 } as const;
 
-function icon(name: keyof typeof ICONS): string {
-  return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+function icon(name: keyof typeof ICONS, extra = ""): string {
+  return `<svg class="icon${extra ? " " + extra : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 }
 
 const STATUS: Record<CardTone, { icon: keyof typeof ICONS; text: string }> = {
@@ -49,6 +53,7 @@ const STATUS: Record<CardTone, { icon: keyof typeof ICONS; text: string }> = {
   idle: { icon: "chip", text: "No device selected" },
   warn: { icon: "warn", text: "Firmware unknown" },
   ok: { icon: "check", text: "Ready" },
+  loading: { icon: "spinner", text: "Working…" },
 };
 
 export function renderCard(s: CardState, nonce: string, cspSource: string): string {
@@ -56,11 +61,14 @@ export function renderCard(s: CardState, nonce: string, cspSource: string): stri
   const status = STATUS[tone];
   const device = s.device ? `<span class="value">${escapeHtml(s.device)}</span>` : `<span class="value muted">not set</span>`;
   const known = !!s.firmware && s.firmware !== "unknown";
-  const firmware = known
+  const firmware = s.loading
+    ? `<span class="skeleton" aria-hidden="true"></span>`
+    : known
     ? `<span class="value mono">${escapeHtml(s.firmware!)}</span>`
     : `<span class="value muted">${s.device ? "unknown" : "—"}</span>`;
+  const busy = s.loading ? " disabled" : "";
   const action = s.folderSet
-    ? `<button id="change">${icon("swap")}<span>${s.device ? "Change device" : "Choose device"}</span></button>`
+    ? `<button id="change"${busy}>${icon("swap")}<span>${s.loading ? "Please wait…" : s.device ? "Change device" : "Choose device"}</span></button>`
     : `<button id="folder">${icon("folder")}<span>Set ${TOOL.label} folder</span></button>`;
 
   const link = (id: string, label: string, url: string | undefined, missing: string) =>
@@ -119,6 +127,13 @@ export function renderCard(s: CardState, nonce: string, cspSource: string): stri
   .links .disabled { color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); cursor: not-allowed; }
   .iconbtn { margin: 0 0 0 auto; width: auto; padding: 2px 4px; background: transparent; color: var(--vscode-foreground); opacity: 0.7; }
   .iconbtn:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, transparent); }
+  .card.loading { --tone: var(--vscode-focusBorder, #3794ff); }
+  .spin { animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .skeleton { display: block; height: 1em; width: 80%; margin-top: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--vscode-editorWidget-border, #8884), var(--vscode-descriptionForeground, #8886), var(--vscode-editorWidget-border, #8884)); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; opacity: 0.5; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .spin, .skeleton { animation: none; } }
+  button:disabled { opacity: 0.5; cursor: progress; }
   .sep { border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, #8884)); margin-top: 10px; }
   .small, .small-value { font-size: 0.85em; }
   .label a { color: var(--vscode-textLink-foreground); text-decoration: none; margin-left: 4px; }
@@ -127,7 +142,7 @@ export function renderCard(s: CardState, nonce: string, cspSource: string): stri
 </style></head>
 <body>
 <div class="card ${tone}">
-  <div class="status">${icon(status.icon)}<span>${status.text}</span><button id="refresh" class="iconbtn" title="Refresh: re-read the device and git branch (e.g. after changing them from the command line)" aria-label="Refresh">${icon("refresh")}</button></div>
+  <div class="status">${icon(status.icon, s.loading ? "spin" : "")}<span>${escapeHtml(s.loading ?? status.text)}</span><button id="refresh" class="iconbtn"${busy} title="Refresh: re-read the device and git branch (e.g. after changing them from the command line)" aria-label="Refresh">${icon("refresh")}</button></div>
   <div class="row">${icon("chip")}<div><div class="label">Device</div>${device}</div></div>
   <div class="row">${icon("tag")}<div><div class="label">Firmware</div>${firmware}</div></div>
   ${action}

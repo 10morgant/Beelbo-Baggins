@@ -1,3 +1,4 @@
+import { TOOL } from "../src/constants";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,6 +27,8 @@ import {
   listTestFolders,
   visibleSections,
   runButtonTooltip,
+  findTests,
+  modifierCommands,
   testArgsForPaths,
   toTestingRelative,
 } from "../src/core";
@@ -170,15 +173,15 @@ describe("modifiers: a command at the start of the chain plus a flag on test", (
     expect(buildChain(["build", "clean", "skip-jenkins", "test"], [], false)).toEqual([
       "skip-jenkins", "build", "-c", "build", "test", "--", JENKINS_FLAG,
     ]));
-  test("skip-jeff has no bilbo command, only a flag", () =>
-    expect(buildChain(["skip-jeff", "test"], [], false)).toEqual(["test", "--", JEFF_FLAG]));
+  test("skip-jeff is like skip-jenkins: its own command first, then its flag on test", () =>
+    expect(buildChain(["skip-jeff", "test"], [], false)).toEqual(["skip-jeff", "test", "--", JEFF_FLAG]));
   test("both, then extra args, marks and files, in that order", () =>
     expect(buildChain(["test", "skip-jeff", "skip-jenkins", "build"], ["smoke"], false, ["-x"], ["tests/a.py"])).toEqual([
-      "skip-jenkins", "build", "test", "--", JENKINS_FLAG, JEFF_FLAG, "-x", "-m", "smoke", "tests/a.py",
+      "skip-jenkins", "skip-jeff", "build", "test", "--", JENKINS_FLAG, JEFF_FLAG, "-x", "-m", "smoke", "tests/a.py",
     ]));
-  test("with test off the flags vanish but the skip-jenkins command still runs", () => {
-    expect(buildChain(["skip-jenkins", "skip-jeff", "build"], [], false)).toEqual(["skip-jenkins", "build"]);
-    expect(buildChain(["skip-jeff"], [], false)).toEqual([]);
+  test("with test off the flags vanish but the modifier commands still run", () => {
+    expect(buildChain(["skip-jenkins", "skip-jeff", "build"], [], false)).toEqual(["skip-jenkins", "skip-jeff", "build"]);
+    expect(buildChain(["skip-jeff"], [], false)).toEqual(["skip-jeff"]);
   });
   test("every step has an icon and a colour", () => {
     for (const s of STEPS) {
@@ -233,9 +236,9 @@ describe("standalone steps", () => {
   const alone = (id: Parameters<typeof singleCommand>[0], enabled: Parameters<typeof singleCommand>[1] = [], extra: [string[], boolean, string[]] = [[], false, []]) =>
     singleCommand(id, enabled, ...extra);
 
-  test("skip-jenkins runs alone as its command; skip-jeff has none so it can't", () => {
+  test("modifiers run alone as just their own command", () => {
     expect(alone("skip-jenkins")).toEqual(["skip-jenkins"]);
-    expect(alone("skip-jeff")).toBeUndefined();
+    expect(alone("skip-jeff")).toEqual(["skip-jeff"]);
   });
   test("clean, sync and bundle run just themselves, regardless of what is ticked", () => {
     expect(alone("clean", ["build", "test"])).toEqual(["build", "-c"]);
@@ -246,7 +249,7 @@ describe("standalone steps", () => {
     expect(alone("build", ["clean", "test"], [[], true, []])).toEqual(["build", "--release"]);
     expect(alone("build")).toEqual(["build"]);
   });
-  test("test alone uses ticked flag steps, marks and extra args, but no other steps", () =>
+  test("test alone uses ticked flag steps, marks and extra args, but no other steps or commands", () =>
     expect(alone("test", ["build", "skip-jeff"], [["smoke"], false, ["-x"]])).toEqual([
       "test", "--", JEFF_FLAG, "-x", "-m", "smoke",
     ]));
@@ -254,7 +257,8 @@ describe("standalone steps", () => {
     for (const tool of STEPS.filter((x) => x.section === "tool")) {
       expect(tool.chain).toBe(false);
       expect(buildChain([tool.id], [], false)).toEqual([]);
-      expect(singleCommand(tool.id, [], [], false)).toEqual([...(tool.command ?? [tool.id])]);
+      // Verbatim tools are not tool invocations; they are run as a raw line instead.
+      expect(singleCommand(tool.id, [], [], false)).toEqual(tool.verbatim ? undefined : [...(tool.command ?? [tool.id])]);
     }
   });
   test("every step declares both fields", () => {
@@ -276,7 +280,7 @@ describe("sections", () => {
     for (const s of STEPS) expect(s.section).toBe(s.section === "modifier" ? "modifier" : s.chain ? "command" : "tool");
   });
   test("every section is declared with an icon and colour", () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(["modifier", "command", "tool", "custom"]);
+    expect(SECTIONS.map((s) => s.id)).toEqual(["modifier", "command", "tool", "custom", "history"]);
     for (const s of SECTIONS) expect(s.icon && s.color).toBeTruthy();
   });
 });
@@ -336,4 +340,70 @@ describe("runButtonTooltip", () => {
     expect(runButtonTooltip(["build", "test", "--", "-m", "a or b"], [])).toBe("Run the current chain:\nbilbo build test -- -m 'a or b'"));
   test("says so when nothing is ticked", () => expect(runButtonTooltip([], [])).toContain("Nothing to run"));
   test("includes warnings", () => expect(runButtonTooltip(["bundle"], ["fix this"])).toContain("⚠ fix this"));
+});
+
+describe("verbatim tools", () => {
+  const verbatim = STEPS.filter((x) => x.verbatim);
+  test("are tools: no checkbox, never in a chain, and never prefixed with the tool name", () => {
+    expect(verbatim.length).toBeGreaterThan(0);
+    for (const v of verbatim) {
+      expect(v.section).toBe("tool");
+      expect(v.chain).toBe(false);
+      expect(v.standalone).toBe(true);
+      expect(buildChain([v.id], [], false)).toEqual([]);
+      expect(v.verbatim!.startsWith(TOOL.name)).toBe(false);
+    }
+  });
+});
+
+describe("visibleSections with history", () => {
+  test("history shows only when there is some", () => {
+    expect(visibleSections(0, 0)).not.toContain("history");
+    expect(visibleSections(0, 3).at(-1)).toBe("history");
+  });
+});
+
+describe("findTests", () => {
+  const src = [
+    "import pytest",
+    "def helper(): pass",
+    "def test_one(): pass",
+    "class TestX:",
+    "    def test_method(self): pass",
+    "    async def test_async(self): pass",
+    "    def not_a_test(self): pass",
+    "  # def test_commented(): pass",
+    "x = 'def test_in_string(): pass'",
+  ].join("\n");
+  test("finds functions and methods with their lines, ignoring helpers, comments and strings", () =>
+    expect(findTests(src)).toEqual([
+      { name: "test_one", line: 2 },
+      { name: "test_method", line: 4 },
+      { name: "test_async", line: 5 },
+    ]));
+  test("empty file", () => expect(findTests("")).toEqual([]));
+});
+
+describe("build args and debug only", () => {
+  test("build args come after --release", () =>
+    expect(buildChain(["build"], [], true, [], [], { buildArgs: ["-p", "a b"] })).toEqual(["build", "--release", "-p", "a b"]));
+  test("build args only affect build, not clean", () =>
+    expect(buildChain(["clean", "build"], [], false, [], [], { buildArgs: ["-p", "x"] })).toEqual(["build", "-c", "build", "-p", "x"]));
+  test("debug only goes right after -- and before the flags, args, marks and files", () =>
+    expect(buildChain(["skip-jeff", "test"], ["smoke"], false, ["-x"], ["tests/a.py"], { debugOnly: true })).toEqual([
+      "skip-jeff", "test", "--", TOOL.flags.debugOnly, JEFF_FLAG, "-x", "-m", "smoke", "tests/a.py",
+    ]));
+  test("debug only is ignored when test is off", () =>
+    expect(buildChain(["build"], [], false, [], [], { debugOnly: true })).toEqual(["build"]));
+  test("running one command alone honours the options", () => {
+    expect(singleCommand("build", [], [], false, [], { buildArgs: ["-p", "x"] })).toEqual(["build", "-p", "x"]);
+    expect(singleCommand("test", [], [], false, [], { debugOnly: true })).toEqual(["test", "--", TOOL.flags.debugOnly]);
+  });
+});
+
+describe("modifierCommands", () => {
+  test("ticked modifiers' commands in order, nothing else", () => {
+    expect(modifierCommands(["build", "skip-jeff", "skip-jenkins", "test"])).toEqual(["skip-jenkins", "skip-jeff"]);
+    expect(modifierCommands(["build"])).toEqual([]);
+  });
 });

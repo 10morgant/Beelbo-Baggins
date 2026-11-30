@@ -2,17 +2,22 @@
   "name": "bilbo-vscode",
   "displayName": "Bilbo",
   "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
-  "version": "0.2.12",
+  "version": "0.4.9",
   "publisher": "local",
   "license": "MIT",
   "private": true,
   "engines": {
     "vscode": "^1.93.0"
   },
-  "categories": ["Testing", "Other"],
+  "categories": [
+    "Testing",
+    "Other"
+  ],
   "icon": "media/icon.png",
   "main": "./dist/extension.js",
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -28,11 +33,18 @@
         {
           "type": "webview",
           "id": "bilbo.device",
-          "name": "Status"
+          "name": "Status",
+          "when": "config.bilbo.panels.status"
+        },
+        {
+          "id": "bilbo.devices",
+          "name": "Devices",
+          "when": "config.bilbo.panels.devices"
         },
         {
           "id": "bilbo.panel",
-          "name": "Bilbo"
+          "name": "Bilbo",
+          "when": "config.bilbo.panels.commands"
         }
       ]
     },
@@ -169,6 +181,53 @@
         "command": "bilbo.showTerminal",
         "title": "Show Terminal",
         "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.runHistory",
+        "title": "Run History Entry Again",
+        "category": "Bilbo",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bilbo.clearHistory",
+        "title": "Clear History",
+        "category": "Bilbo",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "bilbo.runTestByName",
+        "title": "Run Chain for This Test",
+        "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.openDevicePage",
+        "title": "Open Device Page",
+        "category": "Bilbo",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "bilbo.editBuildArgs",
+        "title": "Edit Extra Build Arguments…",
+        "category": "Bilbo",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "bilbo.runStepNewTerminal",
+        "title": "Run in New Terminal",
+        "category": "Bilbo",
+        "icon": "$(terminal-view-icon)"
+      },
+      {
+        "command": "bilbo.promoteHistory",
+        "title": "Save as Custom Command…",
+        "category": "Bilbo",
+        "icon": "$(save)"
+      },
+      {
+        "command": "bilbo.selectPanels",
+        "title": "Choose Panels…",
+        "category": "Bilbo",
+        "icon": "$(layout)"
       }
     ],
     "menus": {
@@ -196,6 +255,26 @@
         {
           "command": "bilbo.analyseSelection",
           "when": "bilbo.folderSet"
+        },
+        {
+          "command": "bilbo.runHistory",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.runTestByName",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.openDevicePage",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.runStepNewTerminal",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.promoteHistory",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -239,6 +318,11 @@
           "command": "bilbo.setFolder",
           "when": "view == bilbo.panel",
           "group": "navigation@3"
+        },
+        {
+          "command": "bilbo.selectPanels",
+          "when": "view =~ /^bilbo\\./",
+          "group": "1_panels"
         }
       ],
       "terminal/context": [
@@ -271,7 +355,7 @@
         },
         {
           "command": "bilbo.runStep",
-          "when": "view == bilbo.panel && viewItem =~ /\\.runnable$/",
+          "when": "view == bilbo.panel && viewItem =~ /\\.runnable(\\.tool)?$/",
           "group": "inline@1"
         },
         {
@@ -283,8 +367,65 @@
           "command": "bilbo.removeMark",
           "when": "view == bilbo.panel && viewItem == mark.custom",
           "group": "inline"
+        },
+        {
+          "command": "bilbo.clearHistory",
+          "when": "view == bilbo.panel && viewItem == group.history",
+          "group": "inline"
+        },
+        {
+          "command": "bilbo.runHistory",
+          "when": "view == bilbo.panel && viewItem == history.entry",
+          "group": "inline"
+        },
+        {
+          "command": "bilbo.promoteHistory",
+          "when": "view == bilbo.panel && viewItem == history.entry",
+          "group": "inline@2"
+        },
+        {
+          "command": "bilbo.openDevicePage",
+          "when": "view == bilbo.devices && viewItem == device.linked",
+          "group": "inline"
+        },
+        {
+          "command": "bilbo.runStepNewTerminal",
+          "when": "view == bilbo.panel && viewItem =~ /\\.tool$/",
+          "group": "inline@2"
         }
       ]
+    },
+    "configuration": {
+      "title": "Bilbo",
+      "properties": {
+        "bilbo.history.maxEntries": {
+          "type": "integer",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 100,
+          "markdownDescription": "How many recently run chains and commands to remember (shown in the **History** section). `0` turns the history off."
+        },
+        "bilbo.panels.status": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the **Status** panel (device, firmware, branch and links) in the Bilbo side bar."
+        },
+        "bilbo.panels.devices": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the **Devices** panel in the Bilbo side bar."
+        },
+        "bilbo.panels.commands": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the **Bilbo** commands panel (commands, marks, custom commands, history) in the Bilbo side bar."
+        },
+        "bilbo.testCodeLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show a **Run chain -k <test>** link above each test definition in the test files, to run the current chain with just that test."
+        }
+      }
     }
   },
   "scripts": {

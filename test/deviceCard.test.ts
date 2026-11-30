@@ -56,3 +56,22 @@ describe("renderCard", () => {
   });
   test("escapeHtml", () => expect(escapeHtml(`<a href="x">'&`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;"));
 });
+
+describe("loading state", () => {
+  const html = renderCard({ folderSet: true, device: "sensor-board", loading: "Setting sensor-board…", links: { all: "https://a" } }, "N", "c:");
+  test("shows the message, a spinner and a firmware placeholder, and disables the buttons", () => {
+    expect(cardTone({ folderSet: true, device: "d", loading: "x" })).toBe("loading");
+    expect(html).toContain('class="card loading"');
+    expect(html).toContain("Setting sensor-board…");
+    expect(html).toContain("icon spin");
+    expect(html).toContain('class="skeleton"');
+    expect(html).toContain('<button id="change" disabled>');
+    expect(html).toContain('id="refresh" class="iconbtn" disabled');
+  });
+  test("respects reduced motion", () => expect(html).toContain("prefers-reduced-motion"));
+  test("not loading means no spinner or placeholder", () => {
+    const idle = renderCard({ folderSet: true, device: "d", firmware: "F" }, "N", "c:");
+    expect(idle).not.toContain('class="skeleton"');
+    expect(idle).not.toContain("icon spin");
+  });
+});

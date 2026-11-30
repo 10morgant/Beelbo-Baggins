@@ -1,10 +1,13 @@
 import * as vscode from "vscode";
+import { addHistory, trimHistory, type HistoryEntry } from "./history";
 import { builtinCustoms, newCustomId, type CustomCommand } from "./custom";
 import {
   BUILTIN_DEVICES,
   BUILTIN_MARKS,
   DEFAULT_STEPS,
   mergeUnique,
+  splitArgs,
+  type ChainExtras,
   type StepId,
 } from "./core";
 
@@ -15,8 +18,11 @@ const KEYS = {
   customDevices: "bilbo.customDevices",
   steps: "bilbo.enabledSteps",
   release: "bilbo.release",
+  buildArgs: "bilbo.buildArgs",
+  debugOnly: "bilbo.debugOnly",
   pytestArgs: "bilbo.pytestArgs",
   customCommands: "bilbo.customCommands",
+  history: "bilbo.history",
 };
 
 /**
@@ -100,6 +106,33 @@ export class Store {
     return this.state.update(KEYS.pytestArgs, value.trim());
   }
 
+  /** Raw extra arguments typed in the view, appended to the build step. */
+  get buildArgs(): string {
+    return this.state.get<string>(KEYS.buildArgs, "");
+  }
+  setBuildArgs(value: string) {
+    return this.state.update(KEYS.buildArgs, value.trim());
+  }
+
+  /** The `debug only` sub-option of the test step: puts --debug-only in front of the rest of the test args. */
+  get debugOnly(): boolean {
+    return this.state.get<boolean>(KEYS.debugOnly, false);
+  }
+  setDebugOnly(value: boolean) {
+    return this.state.update(KEYS.debugOnly, value);
+  }
+
+  /** Build args and debug-only as the chain builder wants them (an unparsable string counts as none). */
+  get extras(): ChainExtras {
+    let buildArgs: string[] = [];
+    try {
+      buildArgs = splitArgs(this.buildArgs);
+    } catch {
+      /* ignore */
+    }
+    return { buildArgs, debugOnly: this.debugOnly };
+  }
+
   /** The `release` sub-option of the build step. */
   get release(): boolean {
     return this.state.get<boolean>(KEYS.release, false);
@@ -126,5 +159,19 @@ export class Store {
   }
   removeCustom(id: string) {
     return this.state.update(KEYS.customCommands, this.userCustoms().filter((c) => c.id !== id));
+  }
+
+  get history(): HistoryEntry[] {
+    return this.state.get<HistoryEntry[]>(KEYS.history, []);
+  }
+  /** Records a run, keeping at most `max` (0 records nothing). */
+  recordRun(entry: HistoryEntry, max: number) {
+    return this.state.update(KEYS.history, addHistory(this.history, entry, max));
+  }
+  trimHistory(max: number) {
+    return this.state.update(KEYS.history, trimHistory(this.history, max));
+  }
+  clearHistory() {
+    return this.state.update(KEYS.history, []);
   }
 }

@@ -16,22 +16,37 @@ A card at the top of the Bilbo side bar, plus a status bar item, showing:
 - the current **git branch** and the **Jira ticket** found in its name
 - the **folder** bilbo lives in
 - links: **All devices** and **This device**, and **Ticket**, **Branch** and **PR** (Jira and Bitbucket)
-- a **Change device** button that offers a list (and lets you add your own), and a ⟳ **refresh** button for when the device or branch was changed from the command line
+- a **Change device** button that offers a list (and lets you add your own); while the device changes the card shows a spinner and a placeholder for the firmware, and a ⟳ **refresh** button for when the device or branch was changed from the command line
 
 ### Commands view
 Tick the commands you want and run them as one chain, in a fixed, sensible order:
-- **Modifiers**: `skip-jenkins` and `skip-jeff` change how the tests run (they add flags to `test`; `skip-jenkins` also runs first).
+- **Modifiers**: `skip-jenkins` and `skip-jeff` change how the tests run: each runs its own bilbo command first and adds a flag to `test`. Ticked modifiers also run first when you change the device, in the same call, so the device is set with them already applied.
 - **Commands**: `clean`, `build` (with a `release` option), `bundle`, `sync` and `test`.
-- Under `test`: tick **pytest marks** (built-in ones, plus any you add) and type **extra pytest arguments**. Each of these is independent, so you can tick a single mark or build without release.
+- Under `build`: `release`, and **build args** for any extra arguments.
+- Under `test`: a **debug only** option that puts `--debug-only` in front of the rest of the arguments, then **pytest marks** (built-in ones, plus any you add) and type **extra pytest arguments**. Each of these is independent, so you can tick a single mark or build without release.
 - The **Run** row shows the exact command that will run. Warns instead of running a chain that is certain to fail.
 - Hover a command and press ▶ to run **just that one**. The **clear** button unticks everything.
 - 🐝 in the status bar, next to the device selector, runs the current chain from anywhere.
 
+### Devices list
+A **Devices** view in the Bilbo side bar lists every device (the built-in ones and any you added), marks the current one, and has a button on each to open that device's page in your browser.
+
+### History
+A **History** section in the commands view remembers recently run chains and commands (including custom ones). Click an entry to run it again; the button on the heading clears it. The save button on an entry turns it into a custom command (you can edit the name and the line first). History keeps what actually ran, so any variables (see below) are already filled in. How many are kept is a setting (see below).
+
 ### Run test files
 Right-click one or more test files **or folders** under `testing/tests` (in the Explorer or an editor), or press the bee in the title bar of an open test file. It runs your ticked commands with those files added.
 
+### Run one test from the editor
+Above each test function in a test file there is a **Run Bilbo chain -k test_name** link. It runs your ticked commands with just that test (the file and `-k <name>`). Can be switched off in settings.
+
+### Tools
+Some entries in the **Tools** section are *verbatim*: they run exactly the line written, with no `bilbo` in front (for example `git status -sb`), in the bilbo folder with the virtualenv active. Hover and press ▶ to run it in the shared terminal, or the terminal button to open it in a **new terminal** of its own.
+
 ### Custom commands
-Save your own shell commands (name + one line) in the **Custom** section, then run, edit or delete them later. They run in the bilbo folder with its virtualenv active. One is built in: **clear folder** empties a fixed folder (after asking, and keeping the folder itself).
+Save your own shell commands (name + one line) in the **Custom** section, then run, edit or delete them later. They run in the bilbo folder with its virtualenv active. One is built in: **clear folder** empties `~/.ssh/sockets` straight away (no prompt), keeping the folder itself.
+
+**Variables.** Write `{device}`, `{firmware}`, `{branch}`, `{ticket}` or `{folder}` in a custom command, a verbatim tool, or the extra pytest/build arguments, and they are replaced with the current value when it runs, e.g. `echo {device} {firmware}`. If a value isn't known (no device chosen yet) or has characters that aren't safe in a shell line (some branch names), nothing runs and you are told why. Other `{words}` are left as written.
 
 ### Analyse terminal output
 Select text in any terminal, right-click, **Analyse Selection with Bilbo**. bilbo summarises it: pytest result, failed tests, exceptions, file references and ticket keys.
@@ -49,9 +64,15 @@ Everything above is available under **Bilbo:** (for example *Set Bilbo Folder…
 1. **Install** the `.vsix`: Extensions view → `…` → *Install from VSIX…*, or `code --install-extension bilbo-vscode-<version>.vsix`. Reload the window.
 2. **Open the bee** icon in the activity bar.
 3. **Set the folder**: press *Set Bilbo folder* in the Status card and choose the folder that contains bilbo's `.venv`. You only do this once; it is remembered.
-4. **Choose a device** with *Choose device*.
+4. **Choose a device** with *Choose device*. The `set-device` command runs in the Bilbo terminal so you can see its output, and the Status card updates when it finishes.
 5. **Tick the commands** you want under Commands (and any marks under `test`), then press **Run**, or the 🐝 at the bottom.
 6. **Try a test file**: right-click one under `testing/tests` and pick *Run with Bilbo*.
+
+### Settings
+Under **Settings → Extensions → Bilbo**:
+- `bilbo.history.maxEntries`: how many recent runs to remember (default 10, `0` turns history off)
+- `bilbo.panels.status`, `bilbo.panels.devices`, `bilbo.panels.commands`: show or hide each panel in the Bilbo side bar (all on by default). You can also use **Choose Panels…** in the `…` menu of any Bilbo panel, or from the Command Palette.
+- `bilbo.testCodeLens.enabled`: show the run link above test functions (default on)
 
 ### Before the links work
 The device and Jira/Bitbucket links point at `example.com` placeholders, and the device → site id list is made up. Until those are replaced with your real sites (in the source, see `DEVELOP.md`), the links open placeholder pages. Everything else works without any setup.

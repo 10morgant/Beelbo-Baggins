@@ -1,10 +1,10 @@
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { CLEAR_FOLDER_NAME, CLEAR_FOLDER_PATH } from "./constants";
+import { CLEAR_FOLDER_CONFIRM, CLEAR_FOLDER_NAME, CLEAR_FOLDER_PATH } from "./constants";
 
 // The folder and name of the built-in command are in constants.ts.
-export { CLEAR_FOLDER_NAME, CLEAR_FOLDER_PATH };
+export { CLEAR_FOLDER_CONFIRM, CLEAR_FOLDER_NAME, CLEAR_FOLDER_PATH };
 
 export interface CustomCommand {
   id: string;
@@ -23,11 +23,12 @@ function quote(arg: string): string {
 
 /**
  * `find <dir> -mindepth 1 -delete`: removes everything inside <dir> (symlinks are removed, not
- * followed) but keeps <dir> itself. Refuses paths that are relative, the filesystem root, the home
+ * followed) but keeps <dir> itself. A leading `~` means your home folder. Refuses paths that are relative, the filesystem root, the home
  * directory or any single top-level folder, so a typo in the constant can't wipe something big.
  */
 export function clearFolderCommand(dir: string, home: string = os.homedir()): string {
-  const clean = path.posix.normalize(dir).replace(/\/+$/, "");
+  const expanded = dir === "~" ? home : dir.startsWith("~/") ? path.posix.join(home, dir.slice(2)) : dir;
+  const clean = path.posix.normalize(expanded).replace(/\/+$/, "");
   const depth = clean.split("/").filter(Boolean).length;
   if (!path.posix.isAbsolute(clean) || depth < 2 || clean === path.posix.normalize(home).replace(/\/+$/, "")) {
     throw new Error(`refusing to clear "${dir}": it must be an absolute path at least two levels deep and not your home folder`);
@@ -48,7 +49,7 @@ export function builtinCustoms(dir: string = CLEAR_FOLDER_PATH): CustomCommand[]
       name: CLEAR_FOLDER_NAME,
       command,
       builtin: true,
-      // confirm: `Delete everything inside ${dir}? The folder itself is kept.`,
+      confirm: CLEAR_FOLDER_CONFIRM ? `Delete everything inside ${dir}? The folder itself is kept.` : undefined,
     },
   ];
 }

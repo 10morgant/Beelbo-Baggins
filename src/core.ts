@@ -71,8 +71,10 @@ export function listTestFiles(folder: string): string[] {
 }
 
 /** Sections to show, in order. A section with nothing in it is left out. */
-export function visibleSections(customCount: number): Section[] {
-  return SECTIONS.map((x) => x.id).filter((id) => (id === "custom" ? customCount > 0 : STEPS.some((s) => s.section === id)));
+export function visibleSections(customCount: number, historyCount = 0): Section[] {
+  return SECTIONS.map((x) => x.id).filter((id) =>
+    id === "custom" ? customCount > 0 : id === "history" ? historyCount > 0 : STEPS.some((s) => s.section === id),
+  );
 }
 
 /** A directory strictly inside <folder>/testing/tests (not the tests root itself). */
@@ -169,12 +171,20 @@ export function pytestArgsError(input: string): string | undefined {
  * and their `flag` to the test step, which is `test -- {flags} {extra args} {marks} {files}`.
  * Their flags do nothing when `test` is off; their commands still run.
  */
+export interface ChainExtras {
+  /** Extra arguments for the build command, after --release. */
+  buildArgs?: readonly string[];
+  /** Put --debug-only in front of the rest of the test arguments. */
+  debugOnly?: boolean;
+}
+
 export function buildChain(
   enabled: readonly StepId[],
   marks: readonly string[],
   release: boolean,
   pytestArgs: readonly string[] = [],
   files: readonly string[] = [],
+  extras: ChainExtras = {},
 ): string[] {
   const active = STEPS.filter((s) => s.chain && enabled.includes(s.id));
   const flags = active.flatMap((s) => (s.flag ? [s.flag] : []));
@@ -182,10 +192,10 @@ export function buildChain(
     if (s.section === "modifier") return [...(s.command ?? [])];
     switch (s.id) {
       case "build":
-        return [...(s.command ?? [s.id]), ...(release ? [TOOL.flags.release] : [])];
+        return [...(s.command ?? [s.id]), ...(release ? [TOOL.flags.release] : []), ...(extras.buildArgs ?? [])];
       case "test": {
         const expr = markExpression(marks);
-        return [...(s.command ?? [s.id]), TOOL.flags.passthrough, ...flags, ...pytestArgs, ...(expr ? [TOOL.flags.marks, expr] : []), ...files];
+        return [...(s.command ?? [s.id]), TOOL.flags.passthrough, ...(extras.debugOnly ? [TOOL.flags.debugOnly] : []), ...flags, ...pytestArgs, ...(expr ? [TOOL.flags.marks, expr] : []), ...files];
       }
       default:
         return [...(s.command ?? [s.id])];
@@ -203,12 +213,22 @@ export function singleCommand(
   marks: readonly string[],
   release: boolean,
   pytestArgs: readonly string[] = [],
+  extras: ChainExtras = {},
 ): string[] | undefined {
   const step = STEPS.find((s) => s.id === id);
-  if (!step?.standalone) return undefined;
+  if (!step?.standalone || step.verbatim) return undefined;
   if (!step.chain) return [...(step.command ?? [id])];
   const flags = STEPS.filter((s) => s.flag).map((s) => s.id);
-  return buildChain([id, ...(id === "test" ? enabled.filter((e) => flags.includes(e)) : [])], marks, release, pytestArgs);
+  // For `test` alone the ticked modifiers still contribute their flags, but not their leading commands.
+  const mods = id === "test" ? enabled.filter((e) => flags.includes(e)) : [];
+  const chain = buildChain([id, ...mods], marks, release, pytestArgs, [], extras);
+  return chain.slice(modifierCommands(mods).length);
+}
+
+
+/** The commands of the ticked modifiers (e.g. skip-jenkins, skip-jeff), in order: what runs ahead of a device change. */
+export function modifierCommands(enabled: readonly StepId[]): string[] {
+  return STEPS.filter((s) => s.section === "modifier" && enabled.includes(s.id)).flatMap((s) => [...(s.command ?? [])]);
 }
 
 /** Quote one argument for a POSIX-style shell (bash, sh, zsh, fish). */
@@ -267,4 +287,21 @@ export function runButtonTooltip(chain: readonly string[], warnings: readonly st
   const lines = [`Run the current chain:`, formatCommand(chain)];
   if (warnings.length) lines.push("", ...warnings.map((w) => `⚠ ${w}`));
   return lines.join("\n");
+}
+
+export interface TestDef {
+  /** The function name, e.g. test_start. */
+  name: string;
+  /** 0-based line of the `def`. */
+  line: number;
+}
+
+/** Test functions and methods in a Python file (`def test_x` / `async def test_x`, at any indent). */
+export function findTests(text: string): TestDef[] {
+  const found: TestDef[] = [];
+  text.split(/\r?\n/).forEach((l, line) => {
+    const m = /^\s*(?:async\s+)?def\s+(test\w*)\s*\(/.exec(l);
+    if (m) found.push({ name: m[1], line });
+  });
+  return found;
 }

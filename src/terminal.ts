@@ -88,3 +88,22 @@ async function sendLine(folder: string, line: (shell: string | undefined) => str
   await ready.get(terminal);
   terminal.sendText(line(vscode.env.shell));
 }
+
+/**
+ * Opens a separate terminal for one command (so it doesn't share the busy bilbo-ext terminal), and
+ * runs it there the same way: venv activated, in the bilbo folder. Each call makes a new terminal.
+ */
+export async function runInNewTerminal(folder: string, name: string, line: (shell: string | undefined) => string): Promise<void> {
+  const terminal = vscode.window.createTerminal({ name: `${name}`, cwd: folder });
+  terminal.show(false);
+  await waitUntilSettled(terminal);
+  terminal.sendText(line(vscode.env.shell));
+}
+
+export function runToolInNewTerminal(folder: string, name: string, args: string[]): Promise<void> {
+  return runInNewTerminal(folder, name, (shell) => terminalCommand(folder, args, shell));
+}
+
+export function runShellInNewTerminal(folder: string, name: string, commandLine: string): Promise<void> {
+  return runInNewTerminal(folder, name, (shell) => rawTerminalCommand(folder, commandLine, shell));
+}

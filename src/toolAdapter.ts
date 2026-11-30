@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // The one place that knows HOW the extension talks to the tool about the device:
-//   - setDevice():      what is run to change the device, and how its result is judged
+//   - setDeviceArgs():  what is run (in the terminal, so the output is visible) to change the device
 //   - readDeviceInfo(): where the current device and firmware come from, and how they are parsed
 // Change the behaviour here; the names of the commands, flags and files are in constants.ts.
 // No `vscode` import, so all of this is covered by `bun test`.
@@ -22,24 +22,12 @@ export function statusFile(folder: string): string {
 
 // ----- set ------------------------------------------------------------------
 
-/** Arguments that make the tool switch to `name`. */
-export function setDeviceArgs(name: string): string[] {
-  return [TOOL.commands.setDevice, name];
-}
-
-export interface SetResult {
-  ok: boolean;
-  /** What to show the user when it failed. */
-  message: string;
-}
-
-/** Runs the tool to set the device. Exit code 0 means success; anything else shows the tool's own output. */
-export async function setDevice(folder: string, name: string): Promise<SetResult> {
-  const result = await execTool(folder, setDeviceArgs(name));
-  return {
-    ok: result.code === 0,
-    message: result.code === 0 ? "" : `${TOOL.name} ${TOOL.commands.setDevice} failed: ${(result.stderr || result.stdout).trim()}`,
-  };
+/**
+ * Arguments that make the tool switch to `name`. `leading` are other tool commands that must run
+ * first in the same chained call (the ticked modifiers, e.g. skip-jenkins).
+ */
+export function setDeviceArgs(name: string, leading: readonly string[] = []): string[] {
+  return [...leading, TOOL.commands.setDevice, name];
 }
 
 // ----- get ------------------------------------------------------------------

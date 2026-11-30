@@ -2,16 +2,20 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { toolExecutable, buildChain, singleCommand, chainWarnings, runButtonTooltip, isValidDeviceName, listTestFiles, listTestFolders, isValidMarkName, pytestArgsError, splitArgs, testArgsForPaths } from "./core";
+import { toolExecutable, buildChain, singleCommand, chainWarnings, modifierCommands, runButtonTooltip, isValidDeviceName, listTestFiles, listTestFolders, isValidMarkName, pytestArgsError, splitArgs, testArgsForPaths, type ChainExtras } from "./core";
 import { currentBranch, gitHeadPath } from "./runner";
-import { readDeviceInfo, setDevice as setToolDevice } from "./toolAdapter";
+import { readDeviceInfo, setDeviceArgs } from "./toolAdapter";
 import { customError, type CustomCommand } from "./custom";
-import { getTerminal, runInTerminal, runShellInTerminal } from "./terminal";
+import { expandVariables, variableHelp } from "./variables";
+import { getTerminal, runInTerminal, runShellInNewTerminal, runShellInTerminal, runToolInNewTerminal } from "./terminal";
 import { Store } from "./store";
 import { branchLinks, ticketFromBranch } from "./branchLinks";
-import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, STATE_DIR_NAME, STATUS_FILE_NAME, TOOL } from "./constants";
-import { cardLinks, isWebUrl } from "./deviceLinks";
+import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, SETTINGS, STATE_DIR_NAME, STATUS_FILE_NAME, TOOL } from "./constants";
+import { cardLinks, deviceUrl, isWebUrl } from "./deviceLinks";
 import { DeviceView } from "./deviceView";
+import { DevicesProvider, type DeviceNode } from "./devicesView";
+import { clampHistorySize, entryCommandLine, type HistoryEntry } from "./history";
+import { TestLens } from "./testLens";
 import { PanelProvider, type Node } from "./views";
 
 const ADD_DEVICE = "$(add) Add new device…";
@@ -26,8 +30,18 @@ function safeSplit(input: string): string[] {
 }
 
 export function activate(context: vscode.ExtensionContext) {
+  // ---- settings (VS Code Settings UI, "Bilbo") ----
   const store = new Store(context.globalState);
   const panel = new PanelProvider(store);
+  const devicesProvider = new DevicesProvider(store);
+  const historyMax = () =>
+    clampHistorySize(
+      vscode.workspace.getConfiguration().get(SETTINGS.historySize.key),
+      SETTINGS.historySize.default,
+      SETTINGS.historySize.max,
+    );
+  const lensEnabled = () => vscode.workspace.getConfiguration().get<boolean>(SETTINGS.testCodeLens.key, SETTINGS.testCodeLens.default);
+  const testLens = new TestLens(() => store.folder, lensEnabled);
   const deviceView = new DeviceView();
   // bilbo writes .bilbo/device.yaml; these mirror it for the card, the status bar and the device picker.
   let device: string | undefined;
@@ -43,7 +57,7 @@ export function activate(context: vscode.ExtensionContext) {
   runButton.command = "bilbo.runPipeline";
   runButton.show();
   const updateRunButton = () => {
-    const chain = buildChain(store.steps, store.selectedMarks, store.release, safeSplit(store.pytestArgs));
+    const chain = buildChain(store.steps, store.selectedMarks, store.release, safeSplit(store.pytestArgs), [], store.extras);
     runButton.tooltip = runButtonTooltip(chain, chainWarnings(store.steps));
   };
   panel.onDidChangeTreeData(updateRunButton);
@@ -143,6 +157,9 @@ export function activate(context: vscode.ExtensionContext) {
       status.command = "bilbo.setDevice";
     }
     const ticket = ticketFromBranch(branch);
+    devicesProvider.current = device;
+    devicesProvider.refresh();
+    testLens.refresh();
     deviceView.update({
       folderSet: !!folder,
       folder,
@@ -244,16 +261,57 @@ export function activate(context: vscode.ExtensionContext) {
     if (!folder) return;
     const chosen = await pickDevice(device);
     if (!chosen) return;
-    const result = await setToolDevice(folder, chosen);
-    if (!result.ok) vscode.window.showErrorMessage(result.message);
-    await refreshDevice();
+    // Ticked modifiers (skip-jenkins, skip-jeff, ...) run first, in the same call, then the device is set.
+    // It runs in the terminal so its output is visible; the status file watcher updates the card when it finishes.
+    await run(folder, setDeviceArgs(chosen, modifierCommands(store.steps)));
+  }
+
+  /** Runs a tool invocation in the terminal and remembers it in the history. */
+  async function run(folder: string, args: string[], label: string = args.join(" ")) {
+    await store.recordRun({ label, args, at: Date.now() }, historyMax());
+    panel.refresh();
+    await runInTerminal(folder, args);
+  }
+
+  /** Runs a raw shell line (custom command, verbatim tool) and remembers it. */
+  async function runShell(folder: string, line: string, label: string) {
+    await store.recordRun({ label, line, at: Date.now() }, historyMax());
+    panel.refresh();
+    await runShellInTerminal(folder, line);
+  }
+
+  /** Replaces {device}, {firmware}, ... in `text`; shows why and returns undefined when that isn't possible. */
+  function expand(text: string): string | undefined {
+    const { text: out, error } = expandVariables(text, {
+      device,
+      firmware,
+      branch,
+      ticket: ticketFromBranch(branch),
+      folder: store.folder,
+    });
+    if (error) vscode.window.showErrorMessage(`Not running: ${error}`);
+    return error ? undefined : out;
+  }
+
+  /** The extra pytest and build arguments with their variables filled in. */
+  function resolvedArgs(): { pytest: string[]; extras: ChainExtras } | undefined {
+    const pytest = expand(store.pytestArgs);
+    const build = expand(store.buildArgs);
+    if (pytest === undefined || build === undefined) return;
+    try {
+      return { pytest: splitArgs(pytest), extras: { ...store.extras, buildArgs: splitArgs(build) } };
+    } catch (e) {
+      vscode.window.showErrorMessage(`Not running: ${(e as Error).message}.`);
+    }
   }
 
   /** Builds and sends the chain for the checked commands; `files` (relative to testing/) go to the test step. */
-  async function runChain(folder: string, files: string[] = []) {
+  async function runChain(folder: string, files: string[] = [], extraPytestArgs: string[] = []) {
     // Running files always includes the test step, even if it isn't ticked.
     const enabled = files.length ? [...new Set([...store.steps, "test" as const])] : store.steps;
-    const chain = buildChain(enabled, store.selectedMarks, store.release, splitArgs(store.pytestArgs), files);
+    const resolved = resolvedArgs();
+    if (!resolved) return;
+    const chain = buildChain(enabled, store.selectedMarks, store.release, [...resolved.pytest, ...extraPytestArgs], files, resolved.extras);
     if (!chain.length) {
       vscode.window.showInformationMessage("Check at least one command under “Commands” first.");
       return;
@@ -263,7 +321,7 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.window.showWarningMessage(`Not running: ${warning}.`);
       return;
     }
-    await runInTerminal(folder, chain);
+    await run(folder, chain);
   }
 
   async function runTests(clicked?: vscode.Uri, selected?: vscode.Uri[]) {
@@ -287,8 +345,15 @@ export function activate(context: vscode.ExtensionContext) {
     if (node?.kind !== "step") return;
     const folder = await requireFolder();
     if (!folder) return;
-    const command = singleCommand(node.step.id, store.steps, store.selectedMarks, store.release, splitArgs(store.pytestArgs));
-    if (command) await runInTerminal(folder, command);
+    if (node.step.verbatim) {
+      const line = expand(node.step.verbatim);
+      if (line !== undefined) await runShell(folder, line, node.step.label);
+      return;
+    }
+    const resolved = resolvedArgs();
+    if (!resolved) return;
+    const command = singleCommand(node.step.id, store.steps, store.selectedMarks, store.release, resolved.pytest, resolved.extras);
+    if (command) await run(folder, command);
   }
 
   async function runCustom(node?: Node) {
@@ -296,24 +361,29 @@ export function activate(context: vscode.ExtensionContext) {
     const folder = await requireFolder();
     if (!folder) return;
     const c = node.command;
+    const line = expand(c.command);
+    if (line === undefined) return;
     if (c.confirm) {
-      const pick = await vscode.window.showWarningMessage(c.confirm, { modal: true, detail: c.command }, "Run");
+      const pick = await vscode.window.showWarningMessage(c.confirm, { modal: true, detail: line }, "Run");
       if (pick !== "Run") return;
     }
-    await runShellInTerminal(folder, c.command);
+    await runShell(folder, line, c.name);
   }
 
-  async function askCustom(existing?: CustomCommand): Promise<{ name: string; command: string } | undefined> {
+  async function askCustom(
+    existing?: Pick<CustomCommand, "name" | "command">,
+    verb: string = existing ? "Edit" : "New",
+  ): Promise<{ name: string; command: string } | undefined> {
     const name = await vscode.window.showInputBox({
-      title: existing ? "Edit custom command (1/2)" : "New custom command (1/2)",
+      title: `${verb} custom command (1/2)`,
       prompt: "Name shown in the view",
       value: existing?.name,
       validateInput: (v) => customError("name", v),
     });
     if (name === undefined) return;
     const command = await vscode.window.showInputBox({
-      title: existing ? "Edit custom command (2/2)" : "New custom command (2/2)",
-      prompt: `Shell command (one line). Runs in the ${TOOL.name} folder with the venv active.`,
+      title: `${verb} custom command (2/2)`,
+      prompt: `Shell command (one line). Runs in the ${TOOL.name} folder with the venv active. Variables: ${variableHelp()}.`,
       placeHolder: "e.g. ls -la build",
       value: existing?.command,
       validateInput: (v) => customError("command", v),
@@ -323,6 +393,14 @@ export function activate(context: vscode.ExtensionContext) {
 
   async function addCustom() {
     const result = await askCustom();
+    if (!result) return;
+    await store.addCustom(result.name, result.command);
+    panel.refresh();
+  }
+
+  async function promoteHistory(node?: Node) {
+    if (node?.kind !== "history") return;
+    const result = await askCustom({ name: node.entry.label, command: entryCommandLine(node.entry) }, "Save history entry as");
     if (!result) return;
     await store.addCustom(result.name, result.command);
     panel.refresh();
@@ -365,15 +443,75 @@ export function activate(context: vscode.ExtensionContext) {
     await runInTerminal(folder, [TOOL.commands.analyse, TOOL.flags.file, `${STATE_DIR_NAME}/${ANALYSE_INPUT_NAME}`]);
   }
 
+  async function runHistory(node?: Node) {
+    if (node?.kind !== "history") return;
+    const folder = await requireFolder();
+    if (!folder) return;
+    const e: HistoryEntry = node.entry;
+    if (e.args) await run(folder, e.args, e.label);
+    else if (e.line) await runShell(folder, e.line, e.label);
+  }
+
+  async function runTestByName(uri?: vscode.Uri, name?: string) {
+    if (!uri || !name) return;
+    const folder = await requireFolder();
+    if (!folder) return;
+    const { args } = testArgsForPaths(folder, [uri.fsPath]);
+    // -k alone would match same-named tests in other files, so the file is passed too.
+    await runChain(folder, args.slice(1), ["-k", name]);
+  }
+
+  async function openDevicePage(node?: DeviceNode) {
+    if (!node) return;
+    await openLink(deviceUrl(node.name), `No id mapped for "${node.name}" in src/constants.ts.`);
+  }
+
+  async function selectPanels() {
+    const cfg = vscode.workspace.getConfiguration();
+    const panels = Object.values(SETTINGS.panels);
+    const picked = await vscode.window.showQuickPick(
+      panels.map((p) => ({ label: p.label, key: p.key, picked: cfg.get<boolean>(p.key, p.default) })),
+      { title: `${TOOL.label}: choose the panels to show`, canPickMany: true },
+    );
+    if (!picked) return;
+    const on = new Set(picked.map((p) => p.key));
+    for (const p of panels) {
+      if (on.has(p.key) !== cfg.get<boolean>(p.key, p.default)) {
+        await cfg.update(p.key, on.has(p.key), vscode.ConfigurationTarget.Global);
+      }
+    }
+  }
+
   async function runPipeline() {
     const folder = await requireFolder();
     if (folder) await runChain(folder);
   }
 
+  async function editBuildArgs() {
+    const value = await vscode.window.showInputBox({
+      title: "Extra build arguments",
+      prompt: `Appended to \`${TOOL.name} ${TOOL.commands.build}\` (after ${TOOL.flags.release}). Variables: ${variableHelp()}. Leave empty to clear.`,
+      placeHolder: "-p offbrand_container -p knockoff_router",
+      value: store.buildArgs,
+      validateInput: (v) => pytestArgsError(v),
+    });
+    if (value === undefined) return;
+    await store.setBuildArgs(value);
+    panel.refresh();
+  }
+
+  async function runStepInNewTerminal(node?: Node) {
+    if (node?.kind !== "step" || node.step.section !== "tool") return;
+    const folder = await requireFolder();
+    if (!folder) return;
+    if (node.step.verbatim) await runShellInNewTerminal(folder, node.step.label, node.step.verbatim);
+    else await runToolInNewTerminal(folder, node.step.label, [...(node.step.command ?? [node.step.id])]);
+  }
+
   async function editPytestArgs() {
     const value = await vscode.window.showInputBox({
       title: "Extra pytest arguments",
-      prompt: `Appended to \`${TOOL.name} ${TOOL.commands.test}\` (after ${TOOL.flags.marks}). Leave empty to clear.`,
+      prompt: `Appended to \`${TOOL.name} ${TOOL.commands.test}\` (after ${TOOL.flags.marks}). Variables: ${variableHelp()}. Leave empty to clear.`,
       placeHolder: "-k dhcp -x -v   or   tests/knockoff_system/test_dhcp_pool.py",
       value: store.pytestArgs,
       validateInput: (v) => pytestArgsError(v),
@@ -410,6 +548,7 @@ export function activate(context: vscode.ExtensionContext) {
         if (node.kind === "mark") await store.setMarkChecked(node.name, checked);
         if (node.kind === "step") await store.setStepEnabled(node.step.id, checked);
         if (node.kind === "release") await store.setRelease(checked);
+        if (node.kind === "debugOnly") await store.setDebugOnly(checked);
       }
       panel.refresh();
     }),
@@ -433,6 +572,23 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("bilbo.runTests", runTests),
     vscode.commands.registerCommand("bilbo.runPipeline", runPipeline),
     vscode.commands.registerCommand("bilbo.runStep", runStep),
+    vscode.commands.registerCommand("bilbo.runHistory", runHistory),
+    vscode.commands.registerCommand("bilbo.promoteHistory", promoteHistory),
+    vscode.commands.registerCommand("bilbo.clearHistory", async () => {
+      await store.clearHistory();
+      panel.refresh();
+    }),
+    vscode.commands.registerCommand("bilbo.runTestByName", runTestByName),
+    vscode.commands.registerCommand("bilbo.openDevicePage", openDevicePage),
+    vscode.window.registerTreeDataProvider("bilbo.devices", devicesProvider),
+    vscode.languages.registerCodeLensProvider({ language: "python" }, testLens),
+    vscode.workspace.onDidChangeConfiguration(async (ev) => {
+      if (ev.affectsConfiguration(SETTINGS.historySize.key)) {
+        await store.trimHistory(historyMax());
+        panel.refresh();
+      }
+      if (ev.affectsConfiguration(SETTINGS.testCodeLens.key)) testLens.refresh();
+    }),
     vscode.commands.registerCommand("bilbo.runCustom", runCustom),
     vscode.commands.registerCommand("bilbo.addCustom", addCustom),
     vscode.commands.registerCommand("bilbo.editCustom", editCustom),
@@ -440,7 +596,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("bilbo.analyseSelection", analyseSelection),
     vscode.commands.registerCommand("bilbo.openRepl", async () => {
       const folder = await requireFolder();
-      if (folder) await runInTerminal(folder, [TOOL.commands.repl]);
+      if (folder) await run(folder, [TOOL.commands.repl]);
     }),
     vscode.commands.registerCommand("bilbo.refresh", () => refreshDevice()),
     vscode.commands.registerCommand("bilbo.clearSteps", async () => {
@@ -449,6 +605,9 @@ export function activate(context: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand("bilbo.addMark", addMark),
     vscode.commands.registerCommand("bilbo.editPytestArgs", editPytestArgs),
+    vscode.commands.registerCommand("bilbo.editBuildArgs", editBuildArgs),
+    vscode.commands.registerCommand("bilbo.runStepNewTerminal", runStepInNewTerminal),
+    vscode.commands.registerCommand("bilbo.selectPanels", selectPanels),
     vscode.commands.registerCommand("bilbo.removeMark", async (node: Node) => {
       if (node.kind !== "mark") return;
       await store.removeMark(node.name);

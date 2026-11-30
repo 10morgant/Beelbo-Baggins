@@ -8,7 +8,7 @@
 //   3. Marks         built-in pytest marks (you can also add more from the view)
 //   4. Devices       the device picker list
 //   5. Commands      the steps, their order, flags, icons and sections; default ticks
-//   6. Custom        the built-in custom command ("clear folder")
+//   6. Custom        the built-in custom command ("clear folder"), the {variables} usable in commands
 //   7. Device links  URLs + device -> site id map
 //   8. Branch links  Jira ticket formats + Jira/Bitbucket URLs
 //
@@ -44,6 +44,8 @@ export const TOOL = {
     passthrough: "--",
     /** test: pytest mark expression. */
     marks: "-m",
+    /** test: put in front of the rest of the pytest arguments when the "debug only" option is ticked. */
+    debugOnly: "--debug-only",
     /** analyse: read this file. */
     file: "-f",
     /** get-info: machine-readable output. */
@@ -85,6 +87,23 @@ export const TERMINAL_TIMING = { integrationWait: 4000, quiet: 1500, maxWait: 10
  */
 export const RUN_BUTTON_TEXT = "🐝";
 
+/**
+ * Defaults for the extension settings (users change them in VS Code's Settings UI, under
+ * "Bilbo"). The keys must match `contributes.configuration` in package.json.
+ */
+export const SETTINGS = {
+  /** How many recent runs to remember. 0 turns history off. */
+  historySize: { key: "bilbo.history.maxEntries", default: 10, max: 100 },
+  /** Show "run chain with -k <test>" above test definitions. */
+  testCodeLens: { key: "bilbo.testCodeLens.enabled", default: true },
+  /** Which side bar panels are shown. The keys are also used in the views' `when` clauses in package.json. */
+  panels: {
+    status: { key: "bilbo.panels.status", label: "Status", default: true },
+    devices: { key: "bilbo.panels.devices", label: "Devices", default: true },
+    commands: { key: "bilbo.panels.commands", label: "Commands", default: true },
+  },
+} as const;
+
 // --- 3. Marks ---------------------------------------------------------------
 
 export const BUILTIN_MARKS = ["smoke", "slow", "integration", "regression", "network", "hardware", "jeffers"];
@@ -102,21 +121,27 @@ interface StepDef {
   /** Codicon name and theme colour id for the row. */
   icon: string;
   color: string;
-  /** Which section the row sits in: modifier (adds flags/leading commands), command (the chain), tool (run-only). */
+  /** Which section the row sits in: modifier (adds flags/leading commands), command (the chain), tool (run-only; may be `verbatim`). */
   section: Section;
   /** The tool command(s) it runs. Defaults to `[id]`; modifiers default to none (flag only). */
   command?: readonly string[];
   /** Modifiers: a flag added to the test command. */
   flag?: string;
+  /**
+   * Tools only: a shell line run exactly as written (no tool name in front, no chain). It runs in the
+   * tool folder with the venv active, like a custom command.
+   */
+  verbatim?: string;
 }
 
-export type Section = "modifier" | "command" | "tool" | "custom";
+export type Section = "modifier" | "command" | "tool" | "custom" | "history";
 
 export const SECTIONS: { id: Section; title: string; hint: string; icon: string; color: string }[] = [
   { id: "modifier", title: "Modifiers", hint: "start of chain + flags for test", icon: "settings-gear", color: "charts.yellow" },
   { id: "command", title: "Commands", hint: "checked commands run in this order", icon: "checklist", color: "charts.blue" },
   { id: "tool", title: "Tools", hint: "run on their own, never chained", icon: "tools", color: "charts.purple" },
   { id: "custom", title: "Custom", hint: "your own shell commands", icon: "terminal-bash", color: "charts.green" },
+  { id: "history", title: "History", hint: "recently run, click to run again", icon: "history", color: "charts.orange" },
 ];
 
 // Order matters: it is the order steps run in. `test` must stay last because the tool hands
@@ -126,12 +151,13 @@ const SKIP_JEFF_FLAG = "--skip-my-jeffers";
 
 const STEP_DEFS = [
   { id: "skip-jenkins", description: `${TOOL.name} skip-jenkins first, ${SKIP_JENKINS_FLAG} on test`, icon: "circle-slash", color: "charts.yellow", section: "modifier", command: ["skip-jenkins"], flag: SKIP_JENKINS_FLAG },
-  { id: "skip-jeff", description: `${SKIP_JEFF_FLAG} on test (no ${TOOL.name} command)`, icon: "circle-slash", color: "charts.orange", section: "modifier", flag: SKIP_JEFF_FLAG },
+  { id: "skip-jeff", description: `${TOOL.name} skip-jeff first, ${SKIP_JEFF_FLAG} on test`, icon: "circle-slash", color: "charts.orange", section: "modifier", command: ["skip-jeff"], flag: SKIP_JEFF_FLAG },
   { id: "clean", description: `${TOOL.name} ${TOOL.commands.build} ${TOOL.flags.clean}`, icon: "trash", color: "charts.red", section: "command", command: [TOOL.commands.build, TOOL.flags.clean] },
   { id: "build", description: "build product artifacts", icon: "tools", color: "charts.blue", section: "command", command: [TOOL.commands.build] },
   { id: "bundle", description: "zip the built products", icon: "package", color: "charts.purple", section: "command" },
   { id: "sync", description: "sync tests to the target", icon: "sync", color: "charts.green", section: "command" },
   { id: "test", description: "run pytest (uses the checked marks)", icon: "beaker", color: "testing.iconPassed", section: "command", command: [TOOL.commands.test] },
+  { id: "git-status", description: "verbatim: git status -sb", icon: "git-branch", color: "charts.green", section: "tool", verbatim: "git status -sb" },
   // { id: "repl", description: "interactive shell (runs in the terminal)", icon: "terminal", color: "charts.blue", section: "tool", command: [TOOL.commands.repl] },
 ] as const satisfies readonly StepDef[];
 
@@ -148,6 +174,7 @@ export interface Step {
   section: Section;
   command?: readonly string[];
   flag?: string;
+  verbatim?: string;
   /** Has a checkbox and takes part in the chain (everything except tools). */
   chain: boolean;
   /** Has a run button: tools and commands always; modifiers only if they have a command of their own. */
@@ -166,10 +193,24 @@ export const DEFAULT_STEPS: StepId[] = ["build", "sync", "test"];
 
 // --- 6. Custom --------------------------------------------------------------
 
-/** The folder the built-in "clear folder" custom command empties (the folder itself is kept). */
-export const CLEAR_FOLDER_PATH = "/tmp/bilbo-scratch";
+/** The folder the built-in "clear folder" custom command empties (the folder itself is kept). `~` is your home folder. */
+export const CLEAR_FOLDER_PATH = "~/.ssh/sockets";
+/** Ask before clearing it? (Off: it runs straight away.) */
+export const CLEAR_FOLDER_CONFIRM = false;
 /** How that command is named in the Custom section. */
 export const CLEAR_FOLDER_NAME = "clear folder";
+
+/**
+ * Variables that can be written as `{name}` in custom commands, verbatim tools and the extra
+ * pytest/build arguments. They are replaced with the current value when the command runs.
+ */
+export const VARIABLES = {
+  device: "the current device",
+  firmware: "the current firmware",
+  branch: "the current git branch",
+  ticket: "the Jira ticket in the branch name",
+  folder: "the bilbo folder",
+} as const;
 
 // --- 7. Device links --------------------------------------------------------
 

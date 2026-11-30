@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { builtinCustoms, CLEAR_FOLDER_PATH, clearFolderCommand, customError } from "../src/custom";
+import { homedir } from "node:os";
+import { builtinCustoms, CLEAR_FOLDER_CONFIRM, CLEAR_FOLDER_PATH, clearFolderCommand, customError } from "../src/custom";
 import { Store } from "../src/store";
 
 describe("clearFolderCommand", () => {
@@ -38,11 +39,18 @@ describe("clearFolderCommand", () => {
 });
 
 describe("built-in custom commands", () => {
-  test("the preset clears the hard-coded folder and asks first", () => {
+  test("the preset clears the configured folder (~ expanded) and runs without asking", () => {
     const [c] = builtinCustoms();
     expect(c.builtin).toBe(true);
-    expect(c.command).toContain(CLEAR_FOLDER_PATH);
-    expect(c.confirm).toContain(CLEAR_FOLDER_PATH);
+    expect(c.command).toContain(CLEAR_FOLDER_PATH.replace("~", homedir()));
+    expect(c.command).not.toContain("~");
+    expect(c.confirm).toBe(CLEAR_FOLDER_CONFIRM ? expect.any(String) : undefined);
+  });
+  test("it is ~/.ssh/sockets", () => expect(CLEAR_FOLDER_PATH).toBe("~/.ssh/sockets"));
+  test("~ resolves against the given home folder, and ~ alone is refused", () => {
+    expect(clearFolderCommand("~/.ssh/sockets", "/home/u")).toBe("find /home/u/.ssh/sockets -mindepth 1 -delete");
+    expect(() => clearFolderCommand("~", "/home/u")).toThrow("refusing");
+    expect(() => clearFolderCommand("~/", "/home/u")).toThrow("refusing");
   });
   test("a bad hard-coded path turns into a harmless failing command, not a delete", () => {
     const [c] = builtinCustoms("/");
