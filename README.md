@@ -18,6 +18,8 @@ A card at the top of the Bilbo side bar, plus a status bar item, showing:
 - links: **All devices** and **This device**, and **Ticket**, **Branch** and **PR** (Jira and Bitbucket)
 - a **Change device** button that offers a list (and lets you add your own); while the device changes the card shows a spinner and a placeholder for the firmware, and a ⟳ **refresh** button for when the device or branch was changed from the command line
 
+Hovering the device in the **status bar** shows the same information as a card: device, firmware, branch, ticket and folder, the links that apply (a link with nothing to open is left out), and **Change device** and **Refresh** buttons.
+
 ### Commands view
 Tick the commands you want and run them as one chain, in a fixed, sensible order:
 - **Modifiers**: `skip-jenkins` and `skip-jeff` change how the tests run: each runs its own bilbo command first and adds a flag to `test`. Ticked modifiers also run first when you change the device, in the same call, so the device is set with them already applied.

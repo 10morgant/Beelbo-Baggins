@@ -15,6 +15,7 @@ import { Store } from "./store";
 import { branchLinks, ticketFromBranch } from "./branchLinks";
 import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, SETTINGS, STATE_DIR_NAME, STATUS_FILE_NAME, TOOL, type ParamDef, type StepId } from "./constants";
 import { cardLinks, deviceUrl, isWebUrl } from "./deviceLinks";
+import { statusTooltip, STATUS_COMMANDS } from "./statusTooltip";
 import { DeviceView } from "./deviceView";
 import { DevicesProvider, type DeviceNode } from "./devicesView";
 import { clampHistorySize, entryCommandLine, type HistoryEntry } from "./history";
@@ -142,7 +143,6 @@ export function activate(context: vscode.ExtensionContext) {
       firmware = undefined;
       branch = undefined;
       status.text = `$(chip) ${TOOL.label}: set folder`;
-      status.tooltip = `Click to choose the ${TOOL.label} folder`;
       status.command = "bilbo.setFolder";
     } else {
       // bilbo writes this file whenever the device is set; a missing file just means "not set yet".
@@ -151,14 +151,13 @@ export function activate(context: vscode.ExtensionContext) {
       firmware = info.firmware;
       branch = await currentBranch(folder);
       status.text = `$(chip) ${device ?? "no device"}${firmware ? ` · fw ${firmware}` : ""}`;
-      status.tooltip = `Device: ${device ?? "none"}\nFirmware: ${firmware ?? "unknown"}\nFolder: ${folder}\nClick to change`;
       status.command = "bilbo.setDevice";
     }
     const ticket = ticketFromBranch(branch);
     devicesProvider.current = device;
     devicesProvider.refresh();
     testLens.refresh();
-    deviceView.update({
+    const card = {
       folderSet: !!folder,
       folder,
       device,
@@ -166,7 +165,12 @@ export function activate(context: vscode.ExtensionContext) {
       branch,
       ticket,
       links: { ...cardLinks(device), ...branchLinks({ branch, ticket }) },
-    });
+    };
+    deviceView.update(card);
+    // The hover card for the status bar item: rich text whose links run the same commands as the Status card.
+    const tooltip = new vscode.MarkdownString(statusTooltip(card), true);
+    tooltip.isTrusted = { enabledCommands: [...STATUS_COMMANDS] };
+    status.tooltip = tooltip;
     panel.refresh();
   }
 

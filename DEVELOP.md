@@ -76,6 +76,7 @@ Add one line to `STEP_DEFS`; nothing else needs touching:
 | `src/remote.ts` | Telnet session driver, listing parser, picker rows (pure) |
 | `src/transferFlow.ts` / `src/transfer.ts` | get/put dialogue (pure) / its `vscode` adapter |
 | `src/params.ts` / `src/argv.ts` | Params model: entries, arguments, validation, shared values, migration / shell-style word splitting (pure) |
+| `src/statusTooltip.ts` | Markdown for the status bar hover card (pure); `extension.ts` wraps it in a MarkdownString trusted for `STATUS_COMMANDS` only |
 | `src/presets.ts` | Saved chain setups: state shape, sanitising, summary (pure) |
 | `src/branchLinks.ts` / `src/deviceLinks.ts` | Ticket extraction and link building (pure) |
 | `src/deviceCard.ts` / `src/deviceView.ts` | Status card HTML (pure, tested) and its webview provider |
