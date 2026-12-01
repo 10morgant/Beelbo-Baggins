@@ -2,6 +2,8 @@
 
 Developer notes. The user-facing description is in [README.md](README.md), which is what ships inside the extension; this file is not packaged.
 
+**Want the full picture, or to rebuild it by hand?** Read the guide in [architecture/](architecture/00-README.md): it explains every design decision and every VS Code concept used, in the order you would build it. This file is the short version.
+
 ## Setup
 
 ```sh
@@ -38,7 +40,7 @@ Everything you are likely to want to change is in one file, in numbered sections
 7. **Device links**: all-devices URL, per-device URL template, device → site id map
 8. **Branch links**: Jira ticket formats, Jira and Bitbucket URL templates
 
-The URLs are `example.com` placeholders until real ones are put in. `{id}`, `{key}` and `{branch}` in the templates are replaced; `{branch}` is URL-encoded as one value. `TICKET_FORMATS` is a list of regexes (first match wins, group 1 = ticket key); the shipped ones match `ABC-123-x`, `feature/ABC-123-x` and `tim/ABC-123/x`.
+The URLs are `example.com` placeholders until real ones are put in. `{id}`, `{key}` and `{branch}` in the templates are replaced; `{branch}` is URL-encoded as one value. `TICKET_FORMATS` is a list of regexes (first match wins, group 1 = ticket key); the shipped ones match `ABC-123-x`, `feature/ABC-123-x` and `user/ABC-123/x`.
 
 The static labels and command ids in `package.json` ("Bilbo", `bilbo.setDevice`, ...) can't come from code: VS Code reads them before any code runs, so rename those in that file.
 

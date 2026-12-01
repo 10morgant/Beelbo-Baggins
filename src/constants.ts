@@ -474,7 +474,7 @@ export interface TicketFormat {
 export const TICKET_FORMATS: TicketFormat[] = [
   { name: "key first", example: "ABC-123-add-thing", pattern: /^([A-Z][A-Z0-9]+-\d+)(?=$|[-_/])/i },
   { name: "type prefix", example: "feature/ABC-123-add-thing", pattern: /^(?:feature|bugfix|hotfix|release|fix|chore)\/([A-Z][A-Z0-9]+-\d+)(?=$|[-_/])/i },
-  { name: "anywhere after a separator", example: "tim/ABC-123/add-thing", pattern: /[/_-]([A-Z][A-Z0-9]+-\d+)(?=$|[-_/])/i },
+  { name: "anywhere after a separator", example: "user/ABC-123/add-thing", pattern: /[/_-]([A-Z][A-Z0-9]+-\d+)(?=$|[-_/])/i },
 ];
 
 /** `{key}` is the ticket key, e.g. ABC-123. */

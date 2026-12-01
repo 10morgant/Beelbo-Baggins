@@ -10,7 +10,7 @@ describe("ticketFromBranch", () => {
   test("the three shipped formats", () => {
     expect(ticketFromBranch("ABC-123-add-thing")).toBe("ABC-123");
     expect(ticketFromBranch("feature/ABC-123-add-thing")).toBe("ABC-123");
-    expect(ticketFromBranch("tim/ABC-123/add-thing")).toBe("ABC-123");
+    expect(ticketFromBranch("user/ABC-123/add-thing")).toBe("ABC-123");
   });
   test("keys are upper-cased and multi-letter/number projects work", () => {
     expect(ticketFromBranch("bugfix/proj2-4567_fix")).toBe("PROJ2-4567");
