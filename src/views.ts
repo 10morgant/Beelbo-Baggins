@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
-import { buildChain, chainWarnings, commandOrder, formatCommand, moveStep, SECTIONS, splitArgs, STEPS, visibleSections, type Section, type Step, type StepId } from "./core";
+import { buildChain, chainWarnings, commandOrder, formatCommand, moveStep, SECTIONS, STEPS, visibleSections, type Section, type Step, type StepId } from "./core";
+import { CUSTOM, entryText, paramDef, type ArgEntry } from "./params";
 import { TOOL } from "./constants";
 import type { CustomCommand } from "./custom";
 import { ago, type HistoryEntry } from "./history";
@@ -14,11 +15,8 @@ export type Node =
   | { kind: "custom"; command: CustomCommand }
   | { kind: "mark"; name: string }
   | { kind: "step"; step: Step }
-  | { kind: "release" }
-  | { kind: "buildArgs" }
-  | { kind: "debugOnly" }
-  | { kind: "args" }
-  | { kind: "stepArg"; step: StepId; index: number; text: string }
+  /** A param of a command: one that is switched on (`entry`, at `index` in its list) or a pinned one that is off. */
+  | { kind: "param"; step: StepId; id: string; pinned: boolean; index?: number; entry?: ArgEntry }
   | { kind: "run" };
 
 /** The type used to carry a dragged command between rows of the commands view. */
@@ -36,7 +34,7 @@ export class StepDragController implements vscode.TreeDragAndDropController<Node
 
   handleDrag(source: readonly Node[], data: vscode.DataTransfer) {
     const [node] = source;
-    if (source.length === 1 && node.kind === "step" && node.step.section === "command" && node.step.chain && node.step.id !== "test") {
+    if (source.length === 1 && node.kind === "step" && node.step.section === "command" && node.step.chain && !node.step.last) {
       data.set(STEP_MIME, new vscode.DataTransferItem(node.step.id));
     }
   }
@@ -62,14 +60,6 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
     this.changed.fire();
   }
 
-  private pytestArgs(): string[] {
-    try {
-      return splitArgs(this.store.pytestArgs);
-    } catch {
-      return [];
-    }
-  }
-
   private sectionChildren(id: Section): Node[] {
     return [
       ...(id === "command" ? commandOrder(this.store.order) : STEPS.filter((s) => s.section === id)).map((step): Node => ({ kind: "step", step })),
@@ -91,12 +81,21 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
     }
     if (node.kind === "group") return this.sectionChildren(node.id);
     if (node.kind !== "step") return [];
-    const extra = this.store.argsOf(node.step.id).map((text, index): Node => ({ kind: "stepArg", step: node.step.id, index, text }));
-    if (node.step.id === "build") return [{ kind: "release" }, { kind: "buildArgs" }, ...extra];
-    if (node.step.id === "test") {
-      return [{ kind: "debugOnly" }, { kind: "args" }, ...extra, ...this.store.marks.map((name): Node => ({ kind: "mark", name }))];
+    return [...this.paramRows(node.step), ...(node.step.marks ? this.store.marks.map((name): Node => ({ kind: "mark", name })) : [])];
+  }
+
+  /** Pinned params (always), then the others that are on, in declaration order, then custom arguments. */
+  private paramRows(step: Step): Node[] {
+    const entries = this.store.entriesOf(step.id);
+    const rows: Node[] = [];
+    for (const p of step.params) {
+      const index = entries.findIndex((e) => e.id === p.id);
+      if (p.pinned || index >= 0) rows.push({ kind: "param", step: step.id, id: p.id, pinned: p.pinned, index: index < 0 ? undefined : index, entry: entries[index] });
     }
-    return extra;
+    entries.forEach((entry, index) => {
+      if (entry.id === CUSTOM) rows.push({ kind: "param", step: step.id, id: CUSTOM, pinned: false, index, entry });
+    });
+    return rows;
   }
 
   getTreeItem(node: Node): vscode.TreeItem {
@@ -158,7 +157,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         return item;
       }
       case "step": {
-        const hasChildren = node.step.id === "build" || node.step.id === "test" || this.store.argsOf(node.step.id).length > 0;
+        const hasChildren = this.paramRows(node.step).length > 0 || !!node.step.marks;
         const item = new vscode.TreeItem(
           node.step.label,
           hasChildren ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None,
@@ -168,7 +167,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         // Tools also get ".tool", which adds the "open in new terminal" button.
         // Chained commands also get ".args" (the + button) and ".movable" (Move Up/Down), except `test`, which stays last.
         const chained = node.step.chain && node.step.section === "command";
-        item.contextValue = `step.${node.step.id}${chained ? ".args" : ""}${chained && node.step.id !== "test" ? ".movable" : ""}${node.step.standalone ? ".runnable" : ""}${node.step.section === "tool" && !node.step.transfer ? ".tool" : ""}`;
+        item.contextValue = `step.${node.step.id}${chained ? ".args" : ""}${chained && !node.step.last ? ".movable" : ""}${node.step.standalone ? ".runnable" : ""}${node.step.section === "tool" && !node.step.transfer ? ".tool" : ""}`;
         item.iconPath = new vscode.ThemeIcon(node.step.icon, new vscode.ThemeColor(node.step.color));
         if (node.step.chain) {
           const ordered = commandOrder(this.store.order);
@@ -183,53 +182,29 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         }
         return item;
       }
-      case "args": {
-        const item = new vscode.TreeItem("pytest args");
-        item.id = "step.test.args";
-        item.description = this.store.pytestArgs || "none — click to add";
-        item.tooltip = `Extra arguments appended to \`${TOOL.name} ${TOOL.commands.test}\`, e.g. -k dhcp -x -v tests/knockoff_system`;
-        item.iconPath = new vscode.ThemeIcon("edit", new vscode.ThemeColor("charts.yellow"));
-        item.command = { command: "bilbo.editPytestArgs", title: "Edit pytest args" };
-        return item;
-      }
-      case "stepArg": {
-        const item = new vscode.TreeItem(node.text);
-        item.id = `step.${node.step}.arg.${node.index}.${node.text}`;
-        item.tooltip = `Appended to the ${node.step} command. Click to edit, or use the trash button to remove it.`;
-        item.iconPath = new vscode.ThemeIcon("add", new vscode.ThemeColor("charts.yellow"));
-        item.contextValue = "step.arg";
-        item.command = { command: "bilbo.editStepArg", title: "Edit argument", arguments: [node] };
-        return item;
-      }
-      case "buildArgs": {
-        const item = new vscode.TreeItem("build args");
-        item.id = "step.build.args";
-        item.description = this.store.buildArgs || "none — click to add";
-        item.tooltip = `Extra arguments appended to \`${TOOL.name} ${TOOL.commands.build}\` (after ${TOOL.flags.release}), e.g. -p offbrand_container`;
-        item.iconPath = new vscode.ThemeIcon("edit", new vscode.ThemeColor("charts.yellow"));
-        item.command = { command: "bilbo.editBuildArgs", title: "Edit build args" };
-        return item;
-      }
-      case "debugOnly": {
-        const item = new vscode.TreeItem("debug only");
-        item.id = "step.test.debugOnly";
-        item.description = `${TOOL.flags.debugOnly} before the rest of the arguments`;
-        item.iconPath = new vscode.ThemeIcon("bug", new vscode.ThemeColor("charts.red"));
-        item.checkboxState = this.store.debugOnly ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
-        return item;
-      }
-      case "release": {
-        const item = new vscode.TreeItem("release");
-        item.id = "step.build.release";
-        item.description = "build --release";
-        item.iconPath = new vscode.ThemeIcon("rocket", new vscode.ThemeColor("charts.orange"));
-        item.checkboxState = this.store.release
-          ? vscode.TreeItemCheckboxState.Checked
-          : vscode.TreeItemCheckboxState.Unchecked;
+      case "param": {
+        const def = paramDef(node.id)!;
+        const entry = node.entry;
+        const custom = node.id === CUSTOM;
+        const item = new vscode.TreeItem(custom ? (entry?.value ?? "") : def.label);
+        item.id = `step.${node.step}.param.${node.id}.${node.index ?? "pinned"}.${entry?.value ?? ""}`;
+        item.iconPath = new vscode.ThemeIcon(def.icon, new vscode.ThemeColor(def.color));
+        item.tooltip = [def.description, def.shared ? "One value for every command that has this param." : "", def.flag ? `Typed as ${def.flag}` : "", node.pinned ? "" : "Use the trash button to remove it.", def.kind === "flag" ? "" : "Click to change the value."]
+          .filter(Boolean)
+          .join("\n");
+        if (def.kind === "flag") {
+          item.description = def.flag;
+          if (node.pinned) item.checkboxState = entry ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
+        } else {
+          item.description = entry ? (custom ? undefined : def.kind === "raw" ? entry.value : entryText(entry)) : "none — click to add";
+          item.command = { command: "bilbo.editParam", title: "Change value", arguments: [node] };
+        }
+        // `param.entry` gets the trash button; a pinned param is cleared by emptying it or unticking it.
+        item.contextValue = node.pinned ? `param.pinned.${def.kind}` : "param.entry";
         return item;
       }
       case "run": {
-        const chain = buildChain(this.store.steps, this.store.selectedMarks, this.store.release, this.pytestArgs(), [], this.store.extras);
+        const chain = buildChain(this.store.steps, this.store.chainContext);
         const item = new vscode.TreeItem("Run");
         item.id = "run";
         item.description = chain.length ? formatCommand(chain) : "nothing enabled";

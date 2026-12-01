@@ -70,13 +70,31 @@ describe("constants.ts is the single source of editable values", () => {
       return new RegExp(/=~ \/(.*)\/$/.exec(when)![1]);
     };
     // contextValue as built in views.ts: step.<id>[.args][.movable][.runnable][.tool]
-    expect(rx("bilbo.addStepArg").test("step.build.args.movable.runnable")).toBe(true);
-    expect(rx("bilbo.addStepArg").test("step.test.args.runnable")).toBe(true);
-    expect(rx("bilbo.addStepArg").test("step.git-status.runnable.tool")).toBe(false);
-    expect(rx("bilbo.addStepArg").test("step.arg")).toBe(false);
+    expect(rx("bilbo.addParam").test("step.build.args.movable.runnable")).toBe(true);
+    expect(rx("bilbo.addParam").test("step.test.args.runnable")).toBe(true);
+    expect(rx("bilbo.addParam").test("step.git-status.runnable.tool")).toBe(false);
+    expect(rx("bilbo.addParam").test("step.arg")).toBe(false);
     expect(rx("bilbo.moveStepUp").test("step.sync.args.movable.runnable")).toBe(true);
     expect(rx("bilbo.moveStepUp").test("step.test.args.runnable")).toBe(false);
     expect(rx("bilbo.runStep").test("step.sync.args.movable.runnable")).toBe(true);
+    // Rows under a command: only a param that is switched on (not a pinned one) can be removed.
+    const when = (cmd: string) => pkg.contributes.menus["view/item/context"].find((m: { command: string }) => m.command === cmd).when as string;
+    expect(when("bilbo.removeParam")).toContain("viewItem == param.entry");
+  });
+
+  test("every param is well formed and every command's params are declared", () => {
+    for (const [id, def] of Object.entries(constants.PARAMS) as [string, constants.ParamDef][]) {
+      expect({ id, ok: def.kind === "raw" || !!def.flag }).toEqual({ id, ok: true });
+      expect({ id, ok: def.kind === "flag" || !!def.prompt }).toEqual({ id, ok: true });
+      expect(def.icon && def.color && def.label && def.description).toBeTruthy();
+    }
+    for (const step of constants.STEPS) {
+      const ids = step.params.map((p) => p.id);
+      expect({ step: step.id, unique: new Set(ids).size === ids.length }).toEqual({ step: step.id, unique: true });
+      for (const id of ids) expect(Object.keys(constants.PARAMS)).toContain(id);
+      if (step.params.length) expect({ step: step.id, chained: step.section === "command" }).toEqual({ step: step.id, chained: true });
+    }
+    expect(constants.STEPS.filter((s) => s.last).length).toBeLessThanOrEqual(1);
   });
 
   test("every built-in device has an id in the device map", () => {

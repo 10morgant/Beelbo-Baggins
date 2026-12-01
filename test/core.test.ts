@@ -1,19 +1,17 @@
 import { TOOL } from "../src/constants";
+import { buildChain, singleCommand } from "./legacyChain";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import {
   toolExecutable,
-  buildChain,
-  singleCommand,
   SECTIONS,
   STEPS,
   chainWarnings,
   commandOrder,
   moveStep,
   shiftStep,
-  splitStepArgs,
   shellQuote,
   splitArgs,
   pytestArgsError,
@@ -445,21 +443,5 @@ describe("command order", () => {
     expect(chainWarnings(["build", "bundle"], ["bundle", "build"])).toHaveLength(1);
     expect(chainWarnings(["clean", "build"], ["build", "clean"])).toHaveLength(1);
     expect(chainWarnings(["clean", "build", "bundle"])).toEqual([]);
-  });
-});
-
-describe("extra arguments per command", () => {
-  test("are appended to their command; test's go with the pytest arguments, before the marks", () => {
-    const stepArgs = { sync: ["--dry-run"], build: ["-p", "x"], test: ["-k", "dhcp"] };
-    expect(buildChain(["build", "sync", "test"], ["smoke"], false, ["-x"], [], { buildArgs: ["-q"], stepArgs })).toEqual([
-      "build", "-q", "-p", "x", "sync", "--dry-run", "test", "--", "-x", "-k", "dhcp", "-m", "smoke",
-    ]);
-  });
-  test("a command run alone gets its own", () =>
-    expect(singleCommand("sync", ["sync"], [], false, [], { stepArgs: { sync: ["--dry-run"] } })).toEqual(["sync", "--dry-run"]));
-  test("splitStepArgs splits each entry and can rewrite it first", () => {
-    expect(splitStepArgs({ build: ["-p a", "-q"] })).toEqual({ build: ["-p", "a", "-q"] });
-    expect(splitStepArgs({ build: ["{x}"] }, (e) => e.replace("{x}", "1 2"))).toEqual({ build: ["1", "2"] });
-    expect(splitStepArgs({ build: ["a"] }, () => undefined)).toBeUndefined();
   });
 });

@@ -5,7 +5,8 @@ import * as path from "node:path";
 
 import { execTool } from "../src/runner";
 import { STEPS } from "../src/constants";
-import { buildChain, terminalCommand } from "../src/core";
+import { terminalCommand } from "../src/core";
+import { buildChain } from "./legacyChain";
 import { parseStatus, statusFile } from "../src/toolAdapter";
 import { spawnSync } from "node:child_process";
 

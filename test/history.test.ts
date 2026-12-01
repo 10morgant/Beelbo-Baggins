@@ -69,29 +69,17 @@ describe("Store history", () => {
   });
 });
 
-describe("Store step arguments and order", () => {
+describe("Store order and params", () => {
   const memento = () => {
     const m = new Map<string, unknown>();
     return { get: (k: string, d?: unknown) => (m.has(k) ? m.get(k) : d), update: async (k: string, v: unknown) => void m.set(k, v), keys: () => [] };
   };
-  test("add, edit and remove per command, and they reach the chain extras", async () => {
-    const s = new Store(memento() as never);
-    await s.addStepArg("sync", " --dry-run ");
-    await s.addStepArg("sync", "-v");
-    await s.addStepArg("build", "-p a");
-    expect(s.argsOf("sync")).toEqual(["--dry-run", "-v"]);
-    expect(s.extras.stepArgs).toEqual({ sync: ["--dry-run", "-v"], build: ["-p", "a"] });
-    await s.updateStepArg("sync", 1, "-vv");
-    await s.removeStepArg("sync", 0);
-    expect(s.argsOf("sync")).toEqual(["-vv"]);
-    expect(s.argsOf("clean")).toEqual([]);
-  });
-  test("the order is saved, always complete and ends with test", async () => {
+  test("the order is saved, always complete and ends with the last command", async () => {
     const s = new Store(memento() as never);
     expect(s.order).toEqual(["clean", "build", "bundle", "sync", "test"]);
     await s.setOrder(["sync", "clean"]);
     expect(s.order).toEqual(["sync", "clean", "build", "bundle", "test"]);
-    expect(s.extras.order).toEqual(s.order);
+    expect(s.chainContext.order).toEqual(s.order);
     await s.setOrder([]);
     expect(s.order).toEqual(["clean", "build", "bundle", "sync", "test"]);
   });

@@ -7,7 +7,8 @@
 //   2. Terminal      the shared terminal's name and wait times
 //   3. Marks         built-in pytest marks (you can also add more from the view)
 //   4. Devices       the device picker list
-//   5. Commands      the steps, their order, flags, icons and sections; default ticks
+//   5. Params        the optional arguments a command can take (flags, prompted values, free text)
+//   5a. Commands     the steps, their order, flags, icons and sections; default ticks; which params each takes
 //   5b. Device files  how get/put browse the device over `bilbo telnet`
 //   6. Custom        the built-in custom command ("clear folder"), the {variables} usable in commands
 //   7. Device links  URLs + device -> site id map
@@ -119,7 +120,84 @@ export const BUILTIN_MARKS = ["smoke", "slow", "integration", "regression", "net
 
 export const BUILTIN_DEVICES = ["sim-local", "system-rev-a", "system-rev-b", "sensor-board", "firmware-devkit"];
 
-// --- 5. Commands ------------------------------------------------------------
+// --- 5. Params ----------------------------------------------------------------
+
+/**
+ * An optional argument a command can take. Declare it once here, then list its id in the `params` of
+ * every command that accepts it (below). A param is hidden until you press the + on a command and pick
+ * it from that command's list, unless the command pins it (`{ id, pinned: true }`), which shows it
+ * always. Once added it is a row under the command and is part of the chain.
+ *
+ * Values you type are remembered (per command, or for every command when `shared`), so adding the
+ * param again later suggests the last value. Click a row to change its value.
+ */
+export interface ParamDef {
+  /** Name in the + list and on the row. */
+  label: string;
+  /** One line shown in the + list and as the tooltip. */
+  description: string;
+  /**
+   * flag:  the flag alone (`--release`).
+   * value: a flag followed by a value you are asked for (`-j 8`).
+   * raw:   free text typed as it should appear, split like a shell would (`-k dhcp -x`); no flag.
+   */
+  kind: "flag" | "value" | "raw";
+  /** The flag typed before the value, or alone. Not used by `raw`. */
+  flag?: string;
+  /** value: write `flag=value` as one argument instead of `flag value`. */
+  equals?: boolean;
+  /** value: a space separated list passes the flag once per word (`-p a b` becomes `-p a -p b`). */
+  each?: boolean;
+  /** value and raw: asked for when added; this is the text of the question. */
+  prompt?: string;
+  placeholder?: string;
+  /** value: suggested the first time it is asked for. */
+  default?: string;
+  /** value: what a valid value looks like, and what to say when it isn't. */
+  pattern?: RegExp;
+  patternHint?: string;
+  /** value: ask again, suggesting the saved value, every time the command runs. */
+  askEachRun?: boolean;
+  /** One value for every command that has this param (changing it on one changes all). Default: each command keeps its own. */
+  shared?: boolean;
+  /** Put it before the modifier flags on commands that take them (e.g. `--debug-only` first). */
+  leading?: boolean;
+  icon: string;
+  color: string;
+}
+
+export const PARAMS = {
+  release: { label: "release", description: "release mode: strips asserts and docstrings", kind: "flag", flag: TOOL.flags.release, icon: "rocket", color: "charts.orange" },
+  debugOnly: { label: "debug only", description: "put in front of the rest of the test arguments", kind: "flag", flag: TOOL.flags.debugOnly, leading: true, icon: "bug", color: "charts.red" },
+  product: {
+    label: "product",
+    description: "limit to some products (one value for build, sync and bundle)",
+    kind: "value",
+    flag: "-p",
+    each: true,
+    shared: true,
+    prompt: "Products, separated by spaces",
+    placeholder: "offbrand_container knockoff_system",
+    pattern: /^[\w.-]+(\s+[\w.-]+)*$/,
+    patternHint: "Product folder names separated by spaces",
+    icon: "package",
+    color: "charts.purple",
+  },
+  keyword: { label: "keyword", description: "only tests matching this expression (pytest -k)", kind: "value", flag: "-k", prompt: "Test name expression", placeholder: "dhcp and not slow", icon: "search", color: "charts.blue" },
+  exitFirst: { label: "stop at first failure", description: "pytest -x", kind: "flag", flag: "-x", icon: "debug-stop", color: "charts.red" },
+  buildArgs: { label: "build args", description: "any other arguments for build, as you would type them", kind: "raw", prompt: "Extra build arguments", placeholder: "-p offbrand_container", icon: "edit", color: "charts.yellow" },
+  pytestArgs: { label: "pytest args", description: "any other arguments for pytest, as you would type them", kind: "raw", prompt: "Extra pytest arguments", placeholder: "-v   or   tests/knockoff_system/test_dhcp_pool.py", icon: "edit", color: "charts.yellow" },
+  // A value param looks like this (add "jobs" to the `params` of a command to use it):
+  // jobs: { label: "cores", description: "parallel jobs", kind: "value", flag: "-j", prompt: "Number of cores", default: "4", pattern: /^\d+$/, patternHint: "A whole number", icon: "server-process", color: "charts.green" },
+} as const satisfies Record<string, ParamDef>;
+
+/** Every param id, derived from PARAMS. */
+export type ParamId = keyof typeof PARAMS;
+
+/** A command's param: its id, or `{ id, pinned: true }` to always show it under the command. */
+export type ParamRef = ParamId | { id: ParamId; pinned?: boolean };
+
+// --- 5a. Commands -----------------------------------------------------------
 
 /** What you write for a command. Everything else about it is derived (see `Step`). */
 interface StepDef {
@@ -142,6 +220,18 @@ interface StepDef {
   verbatim?: string;
   /** Tools only: asks for the two paths (see REMOTE) and then runs `<tool> get|put <source> <dest>`. */
   transfer?: "get" | "put";
+  /** Chained commands: the params it accepts (see PARAMS). Anyone can also add a custom argument. */
+  params?: readonly ParamRef[];
+  /** Always runs last and can't be moved (the tool hands everything after it to something else). */
+  last?: boolean;
+  /** Everything after the command goes behind a `--` (TOOL.flags.passthrough). */
+  passthrough?: boolean;
+  /** Takes the ticked pytest marks as `-m "a or b"` (TOOL.flags.marks), and shows the mark list under it. */
+  marks?: boolean;
+  /** Takes the test files chosen with "Run with ..." (and `-k` from the CodeLens). */
+  files?: boolean;
+  /** Gets the `flag` of every ticked modifier (e.g. --skip-jenkins-tests). */
+  modifierFlags?: boolean;
 }
 
 export type Section = "modifier" | "command" | "preset" | "tool" | "custom" | "history";
@@ -155,8 +245,8 @@ export const SECTIONS: { id: Section; title: string; hint: string; icon: string;
   { id: "history", title: "History", hint: "recently run, click to run again", icon: "history", color: "charts.orange" },
 ];
 
-// Order matters: it is the order steps run in. `test` must stay last because the tool hands
-// everything after `test` to pytest.
+// Order matters: it is the order steps run in (until the user drags them). A command marked `last`
+// stays last: `test` is, because the tool hands everything after `test` to pytest.
 const SKIP_JENKINS_FLAG = "--skip-jenkins-tests";
 const SKIP_JEFF_FLAG = "--skip-my-jeffers";
 
@@ -164,10 +254,23 @@ const STEP_DEFS = [
   { id: "skip-jenkins", description: `${TOOL.name} skip-jenkins first, ${SKIP_JENKINS_FLAG} on test`, icon: "circle-slash", color: "charts.yellow", section: "modifier", command: ["skip-jenkins"], flag: SKIP_JENKINS_FLAG },
   { id: "skip-jeff", description: `${TOOL.name} skip-jeff first, ${SKIP_JEFF_FLAG} on test`, icon: "circle-slash", color: "charts.orange", section: "modifier", command: ["skip-jeff"], flag: SKIP_JEFF_FLAG },
   { id: "clean", description: `${TOOL.name} ${TOOL.commands.build} ${TOOL.flags.clean}`, icon: "trash", color: "charts.red", section: "command", command: [TOOL.commands.build, TOOL.flags.clean] },
-  { id: "build", description: "build product artifacts", icon: "tools", color: "charts.blue", section: "command", command: [TOOL.commands.build] },
-  { id: "bundle", description: "zip the built products", icon: "package", color: "charts.purple", section: "command" },
-  { id: "sync", description: "sync tests to the target", icon: "sync", color: "charts.green", section: "command" },
-  { id: "test", description: "run pytest (uses the checked marks)", icon: "beaker", color: "testing.iconPassed", section: "command", command: [TOOL.commands.test] },
+  { id: "build", description: "build product artifacts", icon: "tools", color: "charts.blue", section: "command", command: [TOOL.commands.build], params: [{ id: "release", pinned: true }, "product", "buildArgs"] },
+  { id: "bundle", description: "zip the built products", icon: "package", color: "charts.purple", section: "command", params: ["product"] },
+  { id: "sync", description: "sync tests to the target", icon: "sync", color: "charts.green", section: "command", params: ["product"] },
+  {
+    id: "test",
+    description: "run pytest (uses the checked marks)",
+    icon: "beaker",
+    color: "testing.iconPassed",
+    section: "command",
+    command: [TOOL.commands.test],
+    params: [{ id: "debugOnly", pinned: true }, { id: "pytestArgs", pinned: true }, "keyword", "exitFirst"],
+    last: true,
+    passthrough: true,
+    marks: true,
+    files: true,
+    modifierFlags: true,
+  },
   { id: "telnet", description: "shell on the device", icon: "terminal-linux", color: "charts.blue", section: "tool", command: [TOOL.commands.telnet] },
   { id: "get", description: "copy a file from the device", icon: "cloud-download", color: "charts.green", section: "tool", transfer: "get" },
   { id: "put", description: "copy a file to the device", icon: "cloud-upload", color: "charts.orange", section: "tool", transfer: "put" },
@@ -190,6 +293,13 @@ export interface Step {
   flag?: string;
   verbatim?: string;
   transfer?: "get" | "put";
+  /** The params this command takes, each with whether it is always shown. */
+  params: { id: ParamId; pinned: boolean }[];
+  last?: boolean;
+  passthrough?: boolean;
+  marks?: boolean;
+  files?: boolean;
+  modifierFlags?: boolean;
   /** Has a checkbox and takes part in the chain (everything except tools). */
   chain: boolean;
   /** Has a run button: tools and commands always; modifiers only if they have a command of their own. */
@@ -200,11 +310,37 @@ export const STEPS: Step[] = STEP_DEFS.map((d: StepDef) => ({
   ...d,
   id: d.id as StepId,
   label: d.id,
+  params: (d.params ?? []).map((p) => (typeof p === "string" ? { id: p, pinned: false } : { id: p.id, pinned: !!p.pinned })),
   chain: d.section !== "tool",
   standalone: d.section !== "modifier" || !!d.command,
 }));
 
 export const DEFAULT_STEPS: StepId[] = ["build", "sync", "test"];
+
+/**
+ * Sanity rules for the chain order, shown as a warning on the Run row (the chain still runs).
+ *   `first` should run before `second` when both are ticked.
+ *   `needs`: when every id in `all` is ticked but `missing` isn't, warn.
+ */
+export const CHAIN_RULES: readonly (
+  | { first: StepId; second: StepId; message: string }
+  | { all: readonly StepId[]; missing: StepId; message: string }
+)[] = [
+  { all: ["clean", "bundle"], missing: "build", message: "bundle runs after clean but nothing is built in between: enable build" },
+  { first: "build", second: "bundle", message: "bundle runs before build, so it zips the previous build" },
+  { first: "clean", second: "build", message: "clean runs after build and removes what was just built" },
+];
+
+/**
+ * Where the settings of earlier versions go, so saved setups keep working: each old setting becomes
+ * that param on that command. (Old extra arguments added with + become custom arguments.)
+ */
+export const LEGACY_PARAMS = {
+  release: { step: "build", param: "release" },
+  buildArgs: { step: "build", param: "buildArgs" },
+  debugOnly: { step: "test", param: "debugOnly" },
+  pytestArgs: { step: "test", param: "pytestArgs" },
+} as const satisfies Record<string, { step: StepId; param: ParamId }>;
 
 // --- 5b. Device file system (get / put pickers) -----------------------------
 

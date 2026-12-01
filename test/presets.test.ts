@@ -6,11 +6,11 @@ const state: PresetState = {
   steps: ["skip-jenkins", "build", "sync", "test"],
   order: ["sync", "build"],
   marks: ["smoke", "slow"],
-  release: true,
-  debugOnly: false,
-  buildArgs: "-q",
-  pytestArgs: "-x",
-  stepArgs: { sync: ["--dry-run"], test: ["-k dhcp"] },
+  params: {
+    build: [{ id: "release" }, { id: "buildArgs", value: "-q" }],
+    sync: [{ id: "custom", value: "--dry-run" }],
+    test: [{ id: "pytestArgs", value: "-x" }, { id: "custom", value: "-k dhcp" }],
+  },
 };
 
 describe("preset helpers", () => {
@@ -30,13 +30,23 @@ describe("preset helpers", () => {
     expect(presetNameError("nightly", existing, "a")).toBeUndefined();
     expect(presetNameError("other", existing)).toBeUndefined();
   });
-  test("sanitizeState drops unknown commands, marks and junk, and completes the order", () => {
-    const s = sanitizeState({ steps: ["build", "gone"] as never, order: ["sync"] as never, marks: ["smoke", "old"], stepArgs: { gone: ["x"], build: ["-q", 3] as never }, release: "yes" as never }, ["smoke"]);
+  test("sanitizeState drops unknown commands, params and marks, and completes the order", () => {
+    const s = sanitizeState(
+      { steps: ["build", "gone"] as never, order: ["sync"] as never, marks: ["smoke", "old"], params: { gone: [{ id: "release" }], build: [{ id: "release" }, { id: "nope" }] } as never },
+      ["smoke"],
+    );
     expect(s.steps).toEqual(["build"]);
     expect(s.order).toEqual(["sync", "clean", "build", "bundle", "test"]);
     expect(s.marks).toEqual(["smoke"]);
-    expect(s.stepArgs).toEqual({ build: ["-q"] });
-    expect(s.release).toBe(false);
+    expect(s.params).toEqual({ build: [{ id: "release" }] });
+  });
+  test("a preset saved before params existed is converted", () => {
+    const s = sanitizeState({ steps: ["build", "test"], release: true, buildArgs: "-q", pytestArgs: "-x", debugOnly: true, stepArgs: { sync: ["--dry-run"] } } as never);
+    expect(s.params).toEqual({
+      build: [{ id: "release" }, { id: "buildArgs", value: "-q" }],
+      test: [{ id: "debugOnly" }, { id: "pytestArgs", value: "-x" }],
+      sync: [{ id: "custom", value: "--dry-run" }],
+    });
   });
 });
 
@@ -54,7 +64,7 @@ describe("Store presets", () => {
     await setUp(s);
     await s.addPreset("  nightly ");
     expect(s.presets.map((p) => p.name)).toEqual(["nightly"]);
-    await s.applyState({ ...state, steps: ["test"], order: [], marks: [], release: false, buildArgs: "", pytestArgs: "", stepArgs: {} });
+    await s.applyState({ ...state, steps: ["test"], order: [], marks: [], params: {} });
     expect(s.snapshot.steps).toEqual(["test"]);
     const skipped = await s.applyState(s.presets[0]);
     expect(skipped).toEqual([]);

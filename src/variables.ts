@@ -32,9 +32,16 @@ export function expandVariables(text: string, values: VariableValues): Expanded 
   return { text: out, error };
 }
 
-/** "{device} (the current device), ..." for prompts and tooltips. */
+/** "{device} {firmware} ..." for the one-line prompt of an input box (which can't show line breaks). */
 export function variableHelp(): string {
+  return Object.keys(VARIABLES)
+    .map((name) => `{${name}}`)
+    .join(" ");
+}
+
+/** One variable per line with what it is, for a tooltip. */
+export function variableLines(): string {
   return Object.entries(VARIABLES)
     .map(([name, what]) => `{${name}} = ${what}`)
-    .join(", ");
+    .join("\n");
 }
