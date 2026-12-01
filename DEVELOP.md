@@ -25,13 +25,14 @@ Two things to remember:
 
 Everything you are likely to want to change is in one file, in numbered sections:
 
-0. **Tool**: the tool's name and label (`TOOL.name`, `TOOL.label`), its sub-commands (`set-device`, `get-info`, `build`, `test`, `analyse`, `repl`) and flags, and `INFO_SOURCE`. Everything the extension types or runs comes from here, so a differently named tool only needs this section. These are changed in code only, not in VS Code settings.
+0. **Tool**: the tool's name and label (`TOOL.name`, `TOOL.label`), its sub-commands (`set-device`, `get-info`, `build`, `test`, `analyse`, `repl`, `telnet`, `get`, `put`) and flags, and `INFO_SOURCE`. Everything the extension types or runs comes from here, so a differently named tool only needs this section. These are changed in code only, not in VS Code settings.
 1. **Layout**: `.venv`, the state folder (`.bilbo`), `device.yaml`, `testing/tests` names
 2. **Terminal**: the terminal's name and wait times, and the status bar run button text (`RUN_BUTTON_TEXT`)
 3. **Marks**: built-in pytest marks
 4. **Devices**: the device picker list
 5. **Commands**: `STEP_DEFS`, the one place a command is declared (see below), plus `SECTIONS` and the default ticks
-2b. **Settings defaults**: `SETTINGS` (history size, test CodeLens, which panels are shown), mirrored by `contributes.configuration` in `package.json` (a test checks they agree)
+5b. **Device files**: `REMOTE`, how get/put browse the device over `bilbo telnet`
+2b. **Settings defaults**: `SETTINGS` (history size, test CodeLens, which panels are shown, the get/put picker), mirrored by `contributes.configuration` in `package.json` (a test checks they agree)
 6. **Custom**: the folder the built-in *clear folder* command empties (`~` = home), its name, whether it asks first (`CLEAR_FOLDER_CONFIRM`), and `VARIABLES` (the `{name}` placeholders usable in commands)
 7. **Device links**: all-devices URL, per-device URL template, device → site id map
 8. **Branch links**: Jira ticket formats, Jira and Bitbucket URL templates
@@ -68,6 +69,8 @@ Add one line to `STEP_DEFS`; nothing else needs touching:
 | `src/devicesView.ts` | The Devices tree |
 | `src/custom.ts` | Custom command logic, including the folder-clearing guard |
 | `src/variables.ts` | `{device}`-style variable expansion (pure) |
+| `src/remote.ts` | Telnet session driver, listing parser, picker rows (pure) |
+| `src/transferFlow.ts` / `src/transfer.ts` | get/put dialogue (pure) / its `vscode` adapter |
 | `src/presets.ts` | Saved chain setups: state shape, sanitising, summary (pure) |
 | `src/branchLinks.ts` / `src/deviceLinks.ts` | Ticket extraction and link building (pure) |
 | `src/deviceCard.ts` / `src/deviceView.ts` | Status card HTML (pure, tested) and its webview provider |
@@ -102,6 +105,8 @@ The Python extension types its own `source .../activate` into new terminals once
 **Test CodeLens.** Shown only for `.py` files under `testing/tests` of the chosen folder. It runs the chain with `test` forced on, the file, and `-k <name>`; the file is included because a bare `-k` would match same-named tests elsewhere.
 
 **Analyse selection.** Terminals expose no selection API, so the extension copies the selection through the clipboard (a sentinel detects "nothing selected"), restores the clipboard, writes the text to `<folder>/.bilbo/analyse-input.txt` and runs `bilbo analyse -f` on it.
+
+**Device shell, get and put.** `telnet` is a plain tool (`command: [TOOL.commands.telnet]`). `get` and `put` are tools with `transfer: "get" | "put"` in `STEP_DEFS`: `runStep` asks for the paths (`planTransfer`) and then runs `<tool> get|put <source> <dest>` through `run`, so it goes to the terminal and History; they never have `.tool` (no new-terminal button) and `singleCommand` returns nothing for them. With `bilbo.remote.picker` on, the paths come from browsing the device. The ONLY way to look at the device is a `bilbo telnet` session: `RemoteSession` (`remote.ts`) starts it through `spawnTool` (`runner.ts`: pipes, not a terminal), waits for the shell prompt (output quiet for `REMOTE.timing.quiet` and a last line matching `REMOTE.prompt`, so any MOTD is skipped), then types each command wrapped as `printf BEGIN; <cmd>; printf END $?` and reads what is between the markers (the markers are assembled by `printf` so the echo of the typed line never matches), then types `exit`. Commands are never passed as `bilbo telnet <cmd>`. `REMOTE` in `constants.ts` holds the listing command (`ls -1Ap -L`), the prompt pattern, the marker and the timeouts, so a different device shell is a change there. `transferFlow.ts` (pure: the order of questions, the browser, falling back to typing when the connection fails) talks to the editor through `TransferUi`; `transfer.ts` is the thin `vscode` adapter. Run the real thing against the stand-in with `BILBO_TARGET=local` (tests do) or a docker container.
 
 **Presets.** `presets.ts` (pure) defines `PresetState`: everything that decides the chain (`steps`, `order`, `marks`, `release`, `debugOnly`, `buildArgs`, `pytestArgs`, `stepArgs`). `store.snapshot` reads it from the live state and `store.applyState` writes it back through `sanitizeState`, so a preset saved before `STEP_DEFS` or the marks changed still loads (unknown commands dropped, order completed, missing marks skipped and reported). Presets are in global state (`bilbo.presets`); the Presets section (`SECTIONS`, `preset`) is always shown so its heading's save button is reachable. Add a new setting that affects the chain? Add it to `PresetState`, `snapshot` and `applyState`.
 

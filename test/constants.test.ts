@@ -35,7 +35,7 @@ describe("constants.ts is the single source of editable values", () => {
 
   test("the tool's name, sub-commands and state folder are only written in constants.ts", () => {
     // Comments are stripped; "bilbo.<id>" strings are VS Code command ids, which must match package.json.
-    const literal = /["'`]bilbo(?![.\w])|["'`]\.bilbo|["'`](set-device|get-info|analyse|repl)["'`]|\bBilbo\b/;
+    const literal = /["'`]bilbo(?![.\w])|["'`]\.bilbo|["'`](set-device|get-info|analyse|repl|telnet)["'`]|\bBilbo\b/;
     for (const file of readdirSync(srcDir).filter((f) => f.endsWith(".ts") && f !== "constants.ts")) {
       const code = readFileSync(path.join(srcDir, file), "utf8")
         .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -53,6 +53,7 @@ describe("constants.ts is the single source of editable values", () => {
     expect(props[constants.SETTINGS.historySize.key].default).toBe(constants.SETTINGS.historySize.default);
     expect(props[constants.SETTINGS.historySize.key].maximum).toBe(constants.SETTINGS.historySize.max);
     expect(props[constants.SETTINGS.testCodeLens.key].default).toBe(constants.SETTINGS.testCodeLens.default);
+    expect(props[constants.SETTINGS.remotePicker.key].default).toBe(constants.SETTINGS.remotePicker.default);
     for (const p of Object.values(constants.SETTINGS.panels)) expect(props[p.key].default).toBe(p.default);
   });
 

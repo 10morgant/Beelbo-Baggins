@@ -6,6 +6,7 @@ import { toolExecutable, buildChain, singleCommand, chainWarnings, modifierComma
 import { currentBranch, gitHeadPath } from "./runner";
 import { readDeviceInfo, setDeviceArgs } from "./toolAdapter";
 import { customError, type CustomCommand } from "./custom";
+import { planTransfer } from "./transfer";
 import { presetNameError } from "./presets";
 import { expandVariables, variableHelp } from "./variables";
 import { getTerminal, runInTerminal, runShellInNewTerminal, runShellInTerminal, runToolInNewTerminal } from "./terminal";
@@ -352,6 +353,12 @@ export function activate(context: vscode.ExtensionContext) {
     if (node?.kind !== "step") return;
     const folder = await requireFolder();
     if (!folder) return;
+    if (node.step.transfer) {
+      const picker = vscode.workspace.getConfiguration().get<boolean>(SETTINGS.remotePicker.key, SETTINGS.remotePicker.default);
+      const args = await planTransfer(node.step.transfer, folder, picker);
+      if (args) await run(folder, args);
+      return;
+    }
     if (node.step.verbatim) {
       const line = expand(node.step.verbatim);
       if (line !== undefined) await runShell(folder, line, node.step.label);
@@ -555,7 +562,7 @@ export function activate(context: vscode.ExtensionContext) {
   }
 
   async function runStepInNewTerminal(node?: Node) {
-    if (node?.kind !== "step" || node.step.section !== "tool") return;
+    if (node?.kind !== "step" || node.step.section !== "tool" || node.step.transfer) return;
     const folder = await requireFolder();
     if (!folder) return;
     if (node.step.verbatim) await runShellInNewTerminal(folder, node.step.label, node.step.verbatim);

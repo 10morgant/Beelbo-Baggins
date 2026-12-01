@@ -2,7 +2,7 @@
   "name": "bilbo-vscode",
   "displayName": "Bilbo",
   "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "publisher": "local",
   "license": "MIT",
   "private": true,
@@ -560,6 +560,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show the **Bilbo** commands panel (commands, marks, custom commands, history) in the Bilbo side bar."
+        },
+        "bilbo.remote.picker": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "**get** and **put** tools: browse the device's files with a picker instead of typing the paths. The picker connects with `bilbo telnet`, reads the folders, then disconnects before the copy runs. Off: you type both paths."
         },
         "bilbo.testCodeLens.enabled": {
           "type": "boolean",

@@ -221,7 +221,7 @@ export function singleCommand(
   extras: ChainExtras = {},
 ): string[] | undefined {
   const step = STEPS.find((s) => s.id === id);
-  if (!step?.standalone || step.verbatim) return undefined;
+  if (!step?.standalone || step.verbatim || step.transfer) return undefined;
   if (!step.chain) return [...(step.command ?? [id])];
   const flags = STEPS.filter((s) => s.flag).map((s) => s.id);
   // For `test` alone the ticked modifiers still contribute their flags, but not their leading commands.

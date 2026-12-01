@@ -261,8 +261,8 @@ describe("standalone steps", () => {
     for (const tool of STEPS.filter((x) => x.section === "tool")) {
       expect(tool.chain).toBe(false);
       expect(buildChain([tool.id], [], false)).toEqual([]);
-      // Verbatim tools are not tool invocations; they are run as a raw line instead.
-      expect(singleCommand(tool.id, [], [], false)).toEqual(tool.verbatim ? undefined : [...(tool.command ?? [tool.id])]);
+      // Verbatim tools are run as a raw line and get/put (transfer) tools ask for paths first: neither is a fixed invocation.
+      expect(singleCommand(tool.id, [], [], false)).toEqual(tool.verbatim || tool.transfer ? undefined : [...(tool.command ?? [tool.id])]);
     }
   });
   test("every step declares both fields", () => {

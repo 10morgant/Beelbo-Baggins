@@ -168,7 +168,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         // Tools also get ".tool", which adds the "open in new terminal" button.
         // Chained commands also get ".args" (the + button) and ".movable" (Move Up/Down), except `test`, which stays last.
         const chained = node.step.chain && node.step.section === "command";
-        item.contextValue = `step.${node.step.id}${chained ? ".args" : ""}${chained && node.step.id !== "test" ? ".movable" : ""}${node.step.standalone ? ".runnable" : ""}${node.step.section === "tool" ? ".tool" : ""}`;
+        item.contextValue = `step.${node.step.id}${chained ? ".args" : ""}${chained && node.step.id !== "test" ? ".movable" : ""}${node.step.standalone ? ".runnable" : ""}${node.step.section === "tool" && !node.step.transfer ? ".tool" : ""}`;
         item.iconPath = new vscode.ThemeIcon(node.step.icon, new vscode.ThemeColor(node.step.color));
         if (node.step.chain) {
           const ordered = commandOrder(this.store.order);
@@ -179,6 +179,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
             : vscode.TreeItemCheckboxState.Unchecked;
         } else {
           item.description = node.step.verbatim ?? node.step.description;
+          if (node.step.transfer) item.tooltip = `${node.step.description}: asks for the two paths, then runs \`${TOOL.name} ${node.step.transfer} <source> <dest>\`. Browsing the device is the "bilbo.remote.picker" setting.`;
         }
         return item;
       }

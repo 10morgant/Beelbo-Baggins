@@ -8,6 +8,7 @@
 //   3. Marks         built-in pytest marks (you can also add more from the view)
 //   4. Devices       the device picker list
 //   5. Commands      the steps, their order, flags, icons and sections; default ticks
+//   5b. Device files  how get/put browse the device over `bilbo telnet`
 //   6. Custom        the built-in custom command ("clear folder"), the {variables} usable in commands
 //   7. Device links  URLs + device -> site id map
 //   8. Branch links  Jira ticket formats + Jira/Bitbucket URLs
@@ -33,6 +34,11 @@ export const TOOL = {
     test: "test",
     analyse: "analyse",
     repl: "repl",
+    /** Opens a shell on the device (interactive; takes no command). */
+    telnet: "telnet",
+    /** `get <source on the device> <local dest>` and `put <local source> <dest on the device>`. */
+    get: "get",
+    put: "put",
   },
   /** Flags the extension passes. */
   flags: {
@@ -96,6 +102,8 @@ export const SETTINGS = {
   historySize: { key: "bilbo.history.maxEntries", default: 10, max: 100 },
   /** Show "run chain with -k <test>" above test definitions. */
   testCodeLens: { key: "bilbo.testCodeLens.enabled", default: true },
+  /** get/put: browse the device's files with a picker (off: type the paths). */
+  remotePicker: { key: "bilbo.remote.picker", default: false },
   /** Which side bar panels are shown. The keys are also used in the views' `when` clauses in package.json. */
   panels: {
     status: { key: "bilbo.panels.status", label: "Status", default: true },
@@ -132,6 +140,8 @@ interface StepDef {
    * tool folder with the venv active, like a custom command.
    */
   verbatim?: string;
+  /** Tools only: asks for the two paths (see REMOTE) and then runs `<tool> get|put <source> <dest>`. */
+  transfer?: "get" | "put";
 }
 
 export type Section = "modifier" | "command" | "preset" | "tool" | "custom" | "history";
@@ -158,6 +168,9 @@ const STEP_DEFS = [
   { id: "bundle", description: "zip the built products", icon: "package", color: "charts.purple", section: "command" },
   { id: "sync", description: "sync tests to the target", icon: "sync", color: "charts.green", section: "command" },
   { id: "test", description: "run pytest (uses the checked marks)", icon: "beaker", color: "testing.iconPassed", section: "command", command: [TOOL.commands.test] },
+  { id: "telnet", description: "shell on the device", icon: "terminal-linux", color: "charts.blue", section: "tool", command: [TOOL.commands.telnet] },
+  { id: "get", description: "copy a file from the device", icon: "cloud-download", color: "charts.green", section: "tool", transfer: "get" },
+  { id: "put", description: "copy a file to the device", icon: "cloud-upload", color: "charts.orange", section: "tool", transfer: "put" },
   { id: "git-status", description: "verbatim: git status -sb", icon: "git-branch", color: "charts.green", section: "tool", verbatim: "git status -sb" },
   // { id: "repl", description: "interactive shell (runs in the terminal)", icon: "terminal", color: "charts.blue", section: "tool", command: [TOOL.commands.repl] },
 ] as const satisfies readonly StepDef[];
@@ -176,6 +189,7 @@ export interface Step {
   command?: readonly string[];
   flag?: string;
   verbatim?: string;
+  transfer?: "get" | "put";
   /** Has a checkbox and takes part in the chain (everything except tools). */
   chain: boolean;
   /** Has a run button: tools and commands always; modifiers only if they have a command of their own. */
@@ -191,6 +205,28 @@ export const STEPS: Step[] = STEP_DEFS.map((d: StepDef) => ({
 }));
 
 export const DEFAULT_STEPS: StepId[] = ["build", "sync", "test"];
+
+// --- 5b. Device file system (get / put pickers) -----------------------------
+
+/**
+ * How the extension looks around on the device. The only way in is a `bilbo telnet` session: it is
+ * started, the extension waits for the prompt, then types these commands and reads what comes back.
+ * Change them to match the device's shell (e.g. busybox).
+ */
+export const REMOTE = {
+  /** Where the browser starts. */
+  pwd: "pwd",
+  /** List one folder, one name per line, folders ending in `/`. `{dir}` is the quoted path. Exit code 1 (e.g. a broken link) is fine. */
+  list: "ls -1Ap -L -- {dir} 2>/dev/null || [ $? -eq 1 ]",
+  /** Typed to end the session. */
+  exit: "exit",
+  /** What a shell prompt looks like at the end of the last line. */
+  prompt: /[$#>%]\s?$/,
+  /** Start of the lines that bracket each command's output (never typed literally, so the echo can't be mistaken for them). */
+  marker: "__BILBO",
+  /** Milliseconds: silence before the prompt is looked for; waits for the prompt, for one command, and for the session to close. */
+  timing: { quiet: 400, prompt: 20000, command: 15000, close: 2000 },
+} as const;
 
 // --- 6. Custom --------------------------------------------------------------
 

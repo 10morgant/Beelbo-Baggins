@@ -57,6 +57,14 @@ Save your own shell commands (name + one line) in the **Custom** section, then r
 
 **Variables.** Write `{device}`, `{firmware}`, `{branch}`, `{ticket}` or `{folder}` in a custom command, a verbatim tool, or the extra pytest/build arguments, and they are replaced with the current value when it runs, e.g. `echo {device} {firmware}`. If a value isn't known (no device chosen yet) or has characters that aren't safe in a shell line (some branch names), nothing runs and you are told why. Other `{words}` are left as written.
 
+### Device shell and file transfer (telnet, get, put)
+Three entries in the **Tools** section work with the device through bilbo:
+- **telnet** opens `bilbo telnet` (a shell on the device) in the shared terminal; the terminal button opens it in a terminal of its own. Type `exit` to leave.
+- **get** asks for a path on the device and then where to save it, and runs `bilbo get <source> <dest>`.
+- **put** asks for a local file and then where to put it on the device, and runs `bilbo put <source> <dest>`.
+
+By default you type both paths (get suggests a local path in the bilbo folder; put suggests the file open in the editor). Turn on `bilbo.remote.picker` (Settings → Extensions → Bilbo) to browse the device instead: the extension connects with `bilbo telnet`, waits for the prompt, lists folders by typing commands there, and disconnects before the copy runs. Local paths then use the normal file dialogs, and put chooses a destination folder (the file keeps its name). **Type a path…** is always in the list, and if the device can't be browsed you are asked to type the path. The copy itself shows up in the terminal and in History. For now the device is a docker container (see `bb/README.md`).
+
 ### Analyse terminal output
 Select text in any terminal, right-click, **Analyse Selection with Bilbo**. bilbo summarises it: pytest result, failed tests, exceptions, file references and ticket keys.
 
@@ -81,12 +89,13 @@ Everything above is available under **Bilbo:** (for example *Set Bilbo Folder…
 Under **Settings → Extensions → Bilbo**:
 - `bilbo.history.maxEntries`: how many recent runs to remember (default 10, `0` turns history off)
 - `bilbo.panels.status`, `bilbo.panels.devices`, `bilbo.panels.commands`: show or hide each panel in the Bilbo side bar (all on by default). You can also use **Choose Panels…** in the `…` menu of any Bilbo panel, or from the Command Palette.
+- `bilbo.remote.picker`: browse the device's files when using the **get** and **put** tools (default off: you type the paths)
 - `bilbo.testCodeLens.enabled`: show the run link above test functions (default on)
 
 ### Before the links work
 The device and Jira/Bitbucket links point at `example.com` placeholders, and the device → site id list is made up. Until those are replaced with your real sites (in the source, see `DEVELOP.md`), the links open placeholder pages. Everything else works without any setup.
 
 ## Good to know
-- bilbo's own commands are `set-device`, `get-info`, `build`, `sync`, `bundle`, `test`, `analyse`, `skip-jenkins` and `repl`. You can run them by hand in any terminal too, and the card follows the changes.
+- bilbo's own commands are `set-device`, `get-info`, `build`, `sync`, `bundle`, `test`, `analyse`, `skip-jenkins`, `telnet`, `get`, `put` and `repl`. You can run them by hand in any terminal too, and the card follows the changes.
 - Because there is one shared terminal, wait for a run to finish (or Ctrl+C it) before starting another. If you open the bilbo REPL in it, type `quit` before using the view again.
 - For changing names, URLs, devices, marks or adding commands, or for how it works inside, see `DEVELOP.md` in the source folder.
