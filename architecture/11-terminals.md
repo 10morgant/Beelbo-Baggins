@@ -156,6 +156,41 @@ entry points; `getTerminal(folder)` returns the oldest open terminal for "show t
 (`telnet`, `git-status`), wait for it to settle, and type there. Used by the tool rows' "run in new
 terminal" button, outside the pool.
 
+## Terminal profiles: a terminal that *is* the tool
+
+Typing into a shell isn't the only way to start a program in a terminal. A **terminal profile** is an
+entry in the terminal dropdown (the ▾ beside **+**) that VS Code launches from options you give it:
+`shellPath`, `shellArgs`, `cwd`, `env`, an icon and a name. Docs:
+https://code.visualstudio.com/api/references/contribution-points#contributes.terminal and
+`registerTerminalProfileProvider` / `TerminalProfile` in https://code.visualstudio.com/api/references/vscode-api.
+
+Like commands, it has two halves: the **declaration** (static, in `package.json`) and the **provider** (code):
+
+```json
+"terminal": { "profiles": [ { "id": "bilbo.profile.telnet", "title": "Bilbo: telnet", "icon": "terminal-linux" } ] }
+```
+```ts
+vscode.window.registerTerminalProfileProvider("bilbo.profile.telnet", {
+  async provideTerminalProfile() { /* return new vscode.TerminalProfile({ name, shellPath, shellArgs, cwd, env }) */ },
+});
+```
+
+The provider runs when the user picks the entry. We read the folder and the ticked modifiers *at that
+moment* (returning `undefined` when no folder is set, which opens nothing).
+
+**Two launch modes** (`TerminalProfileDef.mode`, built by the pure `profileLaunch`):
+
+- `direct`: no shell. `shellPath` is the venv's `bilbo`, `shellArgs` are `[...modifiers, "telnet"]`,
+  `cwd` replaces `cd`, and `env: { VIRTUAL_ENV, PATH }` replaces `source activate` (that script only sets
+  those). The terminal closes when the tool exits. Right for sessions you type into.
+- `shell`: `shellPath` is the user's shell and `shellArgs` is `["-c", "<the three lines>; exec <shell>"]`,
+  so the output of a command that finishes quickly is still there afterwards.
+
+Also available: a command per profile (`createTerminal(options).show()`), so the same thing is in the
+Command Palette. The list lives in `TERMINAL_PROFILES` (`constants.ts`); the static `package.json` entries
+are checked against it by a test. Profile terminals aren't part of the pool above: no `sendText`, no
+busy tracking, and in `direct` mode no shell integration (there is no shell).
+
 ## Remote (SSH) windows
 
 The extension runs on the remote machine, so the terminals are remote terminals and

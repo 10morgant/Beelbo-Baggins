@@ -24,6 +24,7 @@ The file is split into numbered sections (the header comment lists them):
 | 5 Params | optional arguments (`PARAMS`) | see [chapter 08](08-params.md) |
 | 5a Commands | `STEP_DEFS`, `SECTIONS`, `DEFAULT_STEPS`, `CHAIN_RULES`, `LEGACY_PARAMS` | see [chapter 07](07-commands-and-chains.md) |
 | 5b Device files | how `get`/`put` browse the device (`REMOTE`) | [chapter 17](17-device-files-telnet.md) |
+| 5c Terminals | tools that get a terminal of their own (`TERMINAL_PROFILES`) | `telnet`, `ssh` |
 | 6 Custom | the built-in "clear folder" command, `VARIABLES` | [chapter 18](18-variables-and-links.md) |
 | 7 Device links | URL templates, device → site id map | |
 | 8 Branch links | Jira ticket regexes, Jira/Bitbucket URL templates | |

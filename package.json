@@ -2,7 +2,7 @@
   "name": "bilbo-vscode",
   "displayName": "Bilbo",
   "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
-  "version": "0.6.7",
+  "version": "0.6.9",
   "publisher": "local",
   "license": "MIT",
   "private": true,
@@ -175,6 +175,18 @@
         "command": "bilbo.showTerminal",
         "title": "Show Terminal",
         "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.terminal.telnet",
+        "title": "Open telnet Terminal",
+        "category": "Bilbo",
+        "icon": "$(terminal-linux)"
+      },
+      {
+        "command": "bilbo.terminal.ssh",
+        "title": "Open ssh Terminal",
+        "category": "Bilbo",
+        "icon": "$(terminal-linux)"
       },
       {
         "command": "bilbo.runHistory",
@@ -621,7 +633,10 @@
         },
         "bilbo.terminal.mode": {
           "type": "string",
-          "enum": ["reuse", "new"],
+          "enum": [
+            "reuse",
+            "new"
+          ],
           "enumDescriptions": [
             "Use a bilbo terminal whose last command has finished; open another one only when all of them are busy.",
             "Open a new terminal for every run."
@@ -647,6 +662,20 @@
           "markdownDescription": "How many recently run test files, folders and single tests to remember in the **Test runs** section, besides the ones you pin (pinned runs are never removed automatically). `0` keeps only pinned runs."
         }
       }
+    },
+    "terminal": {
+      "profiles": [
+        {
+          "id": "bilbo.profile.telnet",
+          "title": "Bilbo: telnet",
+          "icon": "terminal-linux"
+        },
+        {
+          "id": "bilbo.profile.ssh",
+          "title": "Bilbo: ssh",
+          "icon": "terminal-linux"
+        }
+      ]
     }
   },
   "scripts": {

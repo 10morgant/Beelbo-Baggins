@@ -78,6 +78,9 @@ By default you type both paths (get suggests a local path in the bilbo folder; p
 ### Analyse terminal output
 Select text in any terminal, right-click, **Analyse Selection with Bilbo**. bilbo summarises it: pytest result, failed tests, exceptions, file references and ticket keys.
 
+### Terminals of their own: telnet and ssh
+**Bilbo: telnet** and **Bilbo: ssh** are entries in the terminal dropdown (the ▾ next to the **+** in the terminal panel), and Command Palette commands (*Bilbo: Open telnet Terminal*, *Open ssh Terminal*). Each opens a terminal of its own, in the bilbo folder with the virtualenv active, running `bilbo telnet` / `bilbo ssh`. Ticked modifiers (for example `skip-jenkins`) are chained in front, as they are for **Choose device**. The terminal closes when you leave the session (`exit`). They don't use the `bilbo-ext` terminals, so they are never reused or typed into. VS Code has no separate section for an extension's entries; they are listed by name with the other profiles. Which tools get one is declared in `src/constants.ts` (see `DEVELOP.md`).
+
 ### Terminals
 Runs happen in a terminal called `bilbo-ext`, in a real shell, so output keeps its colour and you can Ctrl+C a run. Each run first activates the virtualenv and moves to the bilbo folder. A command is never typed into a terminal that is still running something: if `bilbo-ext` is busy, the run goes to a free `bilbo-ext` terminal, or opens `bilbo-ext (2)`, `(3)`, ... when all are busy. Once a run has finished its terminal is used again. The setting `bilbo.terminal.mode` can instead open a new terminal for every run. Whether a terminal is busy comes from VS Code's shell integration (it also notices commands you typed yourself); without it, a terminal counts as free a few seconds after the command was sent.
 

@@ -35,7 +35,7 @@ describe("constants.ts is the single source of editable values", () => {
 
   test("the tool's name, sub-commands and state folder are only written in constants.ts", () => {
     // Comments are stripped; "bilbo.<id>" strings are VS Code command ids, which must match package.json.
-    const literal = /["'`]bilbo(?![.\w])|["'`]\.bilbo|["'`](set-device|get-info|analyse|repl|telnet)["'`]|\bBilbo\b/;
+    const literal = /["'`]bilbo(?![.\w])|["'`]\.bilbo|["'`](set-device|get-info|analyse|repl|telnet|ssh)["'`]|\bBilbo\b/;
     for (const file of readdirSync(srcDir).filter((f) => f.endsWith(".ts") && f !== "constants.ts")) {
       const code = readFileSync(path.join(srcDir, file), "utf8")
         .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -106,6 +106,19 @@ describe("constants.ts is the single source of editable values", () => {
       if (step.params.length) expect({ step: step.id, chained: step.section === "command" }).toEqual({ step: step.id, chained: true });
     }
     expect(constants.STEPS.filter((s) => s.last).length).toBeLessThanOrEqual(1);
+  });
+
+  test("every terminal profile is declared in package.json (dropdown entry and command) and registered", () => {
+    const pkg = JSON.parse(readFileSync(path.resolve(srcDir, "../package.json"), "utf8"));
+    const declared = pkg.contributes.terminal.profiles as { id: string; title: string; icon: string }[];
+    const commands = pkg.contributes.commands as { command: string; title: string }[];
+    expect(declared.map((p) => p.id).sort()).toEqual(constants.TERMINAL_PROFILES.map((p) => `${constants.PROFILE_ID_PREFIX}${p.id}`).sort());
+    for (const def of constants.TERMINAL_PROFILES) {
+      const entry = declared.find((p) => p.id === `${constants.PROFILE_ID_PREFIX}${def.id}`)!;
+      expect(entry).toMatchObject({ title: def.title, icon: def.icon });
+      const command = commands.find((c) => c.command === `${constants.PROFILE_COMMAND_PREFIX}${def.id}`);
+      expect(command?.title).toContain(def.id);
+    }
   });
 
   test("every built-in device has an id in the device map", () => {

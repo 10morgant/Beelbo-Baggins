@@ -8,12 +8,13 @@ import { currentBranch, gitHeadPath } from "./runner";
 import { readDeviceInfo, setDeviceArgs } from "./toolAdapter";
 import { customError, type CustomCommand } from "./custom";
 import { planTransfer } from "./transfer";
+import { profileCommandId, profileId, profileLaunch } from "./terminalProfiles";
 import { presetNameError } from "./presets";
 import { expandVariables, variableHelp, variableLines } from "./variables";
 import { getTerminal, runInTerminal, runShellInNewTerminal, runShellInTerminal, runToolInNewTerminal, terminalMode, trackTerminals } from "./terminal";
 import { Store } from "./store";
 import { branchLinks, ticketFromBranch } from "./branchLinks";
-import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, SETTINGS, STATE_DIR_NAME, STATUS_FILE_NAME, TESTING_DIR, TOOL, type ParamDef, type StepId } from "./constants";
+import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, SETTINGS, STATE_DIR_NAME, STATUS_FILE_NAME, TERMINAL_PROFILES, TESTING_DIR, TOOL, type ParamDef, type StepId, type TerminalProfileDef } from "./constants";
 import { cardLinks, deviceUrl, isWebUrl } from "./deviceLinks";
 import { statusTooltip, STATUS_COMMANDS } from "./statusTooltip";
 import { DeviceView } from "./deviceView";
@@ -400,6 +401,33 @@ export function activate(context: vscode.ExtensionContext) {
     }
   }
 
+  /** Launch options for a terminal profile: the folder, and the modifiers ticked right now. Undefined if no folder is set. */
+  async function profileOptions(def: TerminalProfileDef): Promise<vscode.TerminalOptions | undefined> {
+    const folder = await requireFolder();
+    if (!folder) return undefined;
+    const { name, shellPath, shellArgs, cwd, env } = profileLaunch(def, folder, modifierCommands(store.steps), vscode.env.shell || undefined);
+    // return { name, shellPath, shellArgs, cwd, env, iconPath: new vscode.ThemeIcon(def.icon) };
+    return { name, shellPath, shellArgs, cwd, env, iconPath: {
+        light: vscode.Uri.joinPath(context.extensionUri, "media", "run-light.svg"),
+        dark: vscode.Uri.joinPath(context.extensionUri, "media", "run-dark.svg"),
+      },
+    };
+  }
+
+  // One dropdown entry (the + next to the terminal tabs) and one command per TERMINAL_PROFILES entry.
+  const profileRegistrations = TERMINAL_PROFILES.flatMap((def) => [
+    vscode.window.registerTerminalProfileProvider(profileId(def), {
+      async provideTerminalProfile() {
+        const options = await profileOptions(def);
+        return options && new vscode.TerminalProfile(options);
+      },
+    }),
+    vscode.commands.registerCommand(profileCommandId(def), async () => {
+      const options = await profileOptions(def);
+      if (options) vscode.window.createTerminal(options).show();
+    }),
+  ]);
+
   async function runTests(clicked?: vscode.Uri, selected?: vscode.Uri[]) {
     const folder = await requireFolder();
     if (!folder) return;
@@ -719,6 +747,7 @@ export function activate(context: vscode.ExtensionContext) {
     runButton,
     treeView,
     trackTerminals(),
+    ...profileRegistrations,
     vscode.window.registerWebviewViewProvider(DeviceView.viewType, deviceView),
     { dispose: () => { clearTimeout(testTimer); testWatcher?.dispose(); statusWatcher?.dispose(); headWatcher?.dispose(); } },
     vscode.window.onDidChangeWindowState((w) => { if (w.focused) void refreshDevice(); }),

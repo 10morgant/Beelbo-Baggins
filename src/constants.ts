@@ -10,6 +10,7 @@
 //   5. Params        the optional arguments a command can take (flags, prompted values, free text)
 //   5a. Commands     the steps, their order, flags, icons and sections; default ticks; which params each takes
 //   5b. Device files  how get/put browse the device over `bilbo telnet`
+//   5c. Terminals     terminals of their own (dropdown entries + commands): bilbo telnet, bilbo ssh
 //   6. Custom        the built-in custom command ("clear folder"), the {variables} usable in commands
 //   7. Device links  URLs + device -> site id map
 //   8. Branch links  Jira ticket formats + Jira/Bitbucket URLs
@@ -37,6 +38,8 @@ export const TOOL = {
     repl: "repl",
     /** Opens a shell on the device (interactive; takes no command). */
     telnet: "telnet",
+    /** Opens a shell on the device over ssh (interactive; takes no command). */
+    ssh: "ssh",
     /** `get <source on the device> <local dest>` and `put <local source> <dest on the device>`. */
     get: "get",
     put: "put",
@@ -417,6 +420,46 @@ export const REMOTE = {
   /** Milliseconds: silence before the prompt is looked for; waits for the prompt, for one command, and for the session to close. */
   timing: { quiet: 400, prompt: 20000, command: 15000, close: 2000 },
 } as const;
+
+// --- 5c. Terminal profiles ------------------------------------------------------
+
+/**
+ * Interactive tools that get a terminal of their own: an entry in the terminal dropdown (the + next
+ * to the terminal tabs, shown as `title`) and a command in the Command Palette. Each starts in the
+ * tool folder with the venv active, like the commands the extension types into `bilbo-ext`, and
+ * puts the ticked modifiers' commands in front (they are chained: `bilbo skip-jenkins telnet`).
+ *
+ * `package.json` has to repeat the ids, titles and icons (VS Code reads them before any code runs);
+ * a test checks that it does. Ids there are `bilbo.profile.<id>` (dropdown) and `bilbo.terminal.<id>`
+ * (command, titled "Open <id> Terminal", category Bilbo).
+ */
+export interface TerminalProfileDef {
+  id: string;
+  /** Name in the dropdown, on the terminal tab and in the command. */
+  title: string;
+  /** Codicon name. */
+  icon: string;
+  /** The tool command and its arguments. */
+  command: readonly string[];
+  /** Put the ticked modifiers' commands in front. */
+  modifiers: boolean;
+  /**
+   * direct: the tool itself is the terminal's process (no shell); the terminal closes when it exits.
+   *         Right for sessions you type into.
+   * shell:  a shell runs the usual three lines and then stays open, so the output of something that
+   *         finishes quickly is still there.
+   */
+  mode: "direct" | "shell";
+}
+
+export const TERMINAL_PROFILES = [
+  { id: "telnet", title: `${TOOL.label}: ${TOOL.commands.telnet}`, icon: "terminal-linux", command: [TOOL.commands.telnet], modifiers: true, mode: "direct" },
+  { id: "ssh", title: `${TOOL.label}: ${TOOL.commands.ssh}`, icon: "terminal-linux", command: [TOOL.commands.ssh], modifiers: true, mode: "direct" },
+] as const satisfies readonly TerminalProfileDef[];
+
+/** Id prefixes used in package.json: dropdown entries `<PROFILE_ID_PREFIX><id>`, commands `<PROFILE_COMMAND_PREFIX><id>`. */
+export const PROFILE_ID_PREFIX = "bilbo.profile.";
+export const PROFILE_COMMAND_PREFIX = "bilbo.terminal.";
 
 // --- 6. Custom --------------------------------------------------------------
 
