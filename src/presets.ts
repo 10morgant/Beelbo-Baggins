@@ -1,5 +1,6 @@
 // Saved chain setups ("presets"). Pure, so it is covered by `bun test`.
-import { buildChain, commandOrder, formatCommand, splitArgs, splitStepArgs, STEPS, type StepId } from "./core";
+import { buildChain, commandOrder, formatCommand, STEPS, type StepId } from "./core";
+import { migrateLegacy, sanitizeParams, type ParamState } from "./params";
 
 /** Everything that decides what the chain runs. Loading a preset puts all of it back. */
 export interface PresetState {
@@ -8,12 +9,8 @@ export interface PresetState {
   /** Run order of the chained commands. */
   order: StepId[];
   marks: string[];
-  release: boolean;
-  debugOnly: boolean;
-  buildArgs: string;
-  pytestArgs: string;
-  /** The `+` extra arguments per command. */
-  stepArgs: Record<string, string[]>;
+  /** The switched-on params of each command, with their values. */
+  params: ParamState;
 }
 
 export interface Preset extends PresetState {
@@ -34,44 +31,26 @@ export function presetNameError(name: string, existing: readonly Preset[], excep
 }
 
 /**
- * Makes saved data safe to apply even if the commands or marks changed since it was saved:
- * unknown commands are dropped, `knownMarks` (when given) filters the marks.
+ * Makes saved data safe to apply even if the commands, params or marks changed since it was saved:
+ * unknown ones are dropped, `knownMarks` (when given) filters the marks. Presets saved before params
+ * existed (release, debug only, build/pytest args, extra arguments) are converted.
  */
-export function sanitizeState(s: Partial<PresetState>, knownMarks?: readonly string[]): PresetState {
+export function sanitizeState(s: Partial<PresetState> & LegacyFields, knownMarks?: readonly string[]): PresetState {
   const chained = new Set<string>(STEPS.filter((x) => x.chain).map((x) => x.id));
   const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  const stepArgs: Record<string, string[]> = {};
-  for (const [id, entries] of Object.entries(s.stepArgs ?? {})) {
-    if (chained.has(id) && strings(entries).length) stepArgs[id] = strings(entries);
-  }
   return {
     steps: strings(s.steps).filter((id) => chained.has(id)) as StepId[],
     order: commandOrder(strings(s.order)).map((x) => x.id),
     marks: strings(s.marks).filter((m) => !knownMarks || knownMarks.includes(m)),
-    release: s.release === true,
-    debugOnly: s.debugOnly === true,
-    buildArgs: typeof s.buildArgs === "string" ? s.buildArgs : "",
-    pytestArgs: typeof s.pytestArgs === "string" ? s.pytestArgs : "",
-    stepArgs,
+    params: s.params ? sanitizeParams(s.params) : migrateLegacy(s),
   };
 }
 
-/** The chain this preset would run (arguments as saved, variables not filled in). Bad quoting counts as no arguments. */
+type LegacyFields = Parameters<typeof migrateLegacy>[0];
+
+/** The chain this preset would run (values as saved, variables not filled in). */
 export function presetChain(p: PresetState): string[] {
-  const safe = (text: string) => {
-    try {
-      return splitArgs(text);
-    } catch {
-      return [];
-    }
-  };
-  let stepArgs: ReturnType<typeof splitStepArgs>;
-  try {
-    stepArgs = splitStepArgs(p.stepArgs);
-  } catch {
-    stepArgs = {};
-  }
-  return buildChain(p.steps, p.marks, p.release, safe(p.pytestArgs), [], { buildArgs: safe(p.buildArgs), debugOnly: p.debugOnly, stepArgs, order: p.order });
+  return buildChain(p.steps, { marks: p.marks, params: p.params, order: p.order });
 }
 
 /** "skip-jenkins, build → sync → test · 2 marks" for the row description. */

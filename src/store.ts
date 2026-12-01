@@ -2,17 +2,8 @@ import * as vscode from "vscode";
 import { addHistory, trimHistory, type HistoryEntry } from "./history";
 import { type Preset, type PresetState, newPresetId, sanitizeState } from "./presets";
 import { builtinCustoms, newCustomId, type CustomCommand } from "./custom";
-import {
-  BUILTIN_DEVICES,
-  BUILTIN_MARKS,
-  DEFAULT_STEPS,
-  mergeUnique,
-  splitArgs,
-  commandOrder,
-  splitStepArgs,
-  type ChainExtras,
-  type StepId,
-} from "./core";
+import { addEntry, migrateLegacy, removeEntry, sanitizeParams, savedKey, setValue, type ArgEntry, type ParamState } from "./params";
+import { BUILTIN_DEVICES, BUILTIN_MARKS, DEFAULT_STEPS, mergeUnique, commandOrder, type ChainContext, type StepId } from "./core";
 
 const KEYS = {
   folder: "bilbo.folder",
@@ -20,14 +11,19 @@ const KEYS = {
   selectedMarks: "bilbo.selectedMarks",
   customDevices: "bilbo.customDevices",
   steps: "bilbo.enabledSteps",
-  release: "bilbo.release",
-  buildArgs: "bilbo.buildArgs",
-  debugOnly: "bilbo.debugOnly",
-  pytestArgs: "bilbo.pytestArgs",
+  params: "bilbo.params",
+  paramValues: "bilbo.paramValues",
+  // Where earlier versions kept what are now params (read once, see `params`).
+  legacy: {
+    release: "bilbo.release",
+    buildArgs: "bilbo.buildArgs",
+    debugOnly: "bilbo.debugOnly",
+    pytestArgs: "bilbo.pytestArgs",
+    stepArgs: "bilbo.stepArgs",
+  },
   customCommands: "bilbo.customCommands",
   history: "bilbo.history",
   presets: "bilbo.presets",
-  stepArgs: "bilbo.stepArgs",
   stepOrder: "bilbo.stepOrder",
 };
 
@@ -104,78 +100,62 @@ export class Store {
     return this.state.update(KEYS.steps, []);
   }
 
-  /** Raw extra pytest arguments typed in the view, appended to the test step. */
-  get pytestArgs(): string {
-    return this.state.get<string>(KEYS.pytestArgs, "");
+  /**
+   * The switched-on params of each command (see params.ts). Settings saved by earlier versions
+   * (release, debug only, build/pytest args, + extra arguments) are read as params until the first change.
+   */
+  get params(): ParamState {
+    const saved = this.state.get<ParamState>(KEYS.params);
+    if (saved) return sanitizeParams(saved);
+    return migrateLegacy({
+      release: this.state.get<boolean>(KEYS.legacy.release),
+      debugOnly: this.state.get<boolean>(KEYS.legacy.debugOnly),
+      buildArgs: this.state.get<string>(KEYS.legacy.buildArgs),
+      pytestArgs: this.state.get<string>(KEYS.legacy.pytestArgs),
+      stepArgs: this.state.get<Record<string, string[]>>(KEYS.legacy.stepArgs),
+    });
   }
-  setPytestArgs(value: string) {
-    return this.state.update(KEYS.pytestArgs, value.trim());
-  }
-
-  /** Raw extra arguments typed in the view, appended to the build step. */
-  get buildArgs(): string {
-    return this.state.get<string>(KEYS.buildArgs, "");
-  }
-  setBuildArgs(value: string) {
-    return this.state.update(KEYS.buildArgs, value.trim());
-  }
-
-  /** The `debug only` sub-option of the test step: puts --debug-only in front of the rest of the test args. */
-  get debugOnly(): boolean {
-    return this.state.get<boolean>(KEYS.debugOnly, false);
-  }
-  setDebugOnly(value: boolean) {
-    return this.state.update(KEYS.debugOnly, value);
-  }
-
-  /** Build args and debug-only as the chain builder wants them (an unparsable string counts as none). */
-  get extras(): ChainExtras {
-    let buildArgs: string[] = [];
-    try {
-      buildArgs = splitArgs(this.buildArgs);
-    } catch {
-      /* ignore */
+  /** Saves the params and remembers every value in them, to suggest it next time that param is added. */
+  async setParams(params: ParamState) {
+    const clean = sanitizeParams(params);
+    const remembered = { ...this.savedValues };
+    for (const [step, list] of Object.entries(clean)) {
+      for (const e of list ?? []) if (e.value) remembered[savedKey(step as StepId, e.id)] = e.value;
     }
-    let stepArgs: ChainExtras["stepArgs"] = {};
-    try {
-      stepArgs = splitStepArgs(this.stepArgs);
-    } catch {
-      /* ignore */
-    }
-    return { buildArgs, debugOnly: this.debugOnly, stepArgs, order: this.order };
+    await this.state.update(KEYS.paramValues, remembered);
+    await this.state.update(KEYS.params, clean);
+  }
+  entriesOf(step: StepId): ArgEntry[] {
+    return this.params[step] ?? [];
+  }
+  addParam(step: StepId, entry: ArgEntry) {
+    return this.setParams(addEntry(this.params, step, entry));
+  }
+  setParamValue(step: StepId, index: number, value: string) {
+    return this.setParams(setValue(this.params, step, index, value));
+  }
+  removeParam(step: StepId, index: number) {
+    return this.setParams(removeEntry(this.params, step, index));
+  }
+  /** The last value typed for a param (of this command, or for all commands if it is shared). */
+  get savedValues(): Record<string, string> {
+    return this.state.get<Record<string, string>>(KEYS.paramValues, {});
+  }
+  savedValue(step: StepId, id: string): string | undefined {
+    return this.savedValues[savedKey(step, id)];
   }
 
-  /** Extra arguments added with the `+` button, per command; each entry is one line such as `-p foo`. */
-  get stepArgs(): Record<string, string[]> {
-    return this.state.get<Record<string, string[]>>(KEYS.stepArgs, {});
-  }
-  argsOf(id: StepId): string[] {
-    return this.stepArgs[id] ?? [];
-  }
-  addStepArg(id: StepId, text: string) {
-    return this.state.update(KEYS.stepArgs, { ...this.stepArgs, [id]: [...this.argsOf(id), text.trim()] });
-  }
-  updateStepArg(id: StepId, index: number, text: string) {
-    return this.state.update(KEYS.stepArgs, { ...this.stepArgs, [id]: this.argsOf(id).map((a, i) => (i === index ? text.trim() : a)) });
-  }
-  removeStepArg(id: StepId, index: number) {
-    return this.state.update(KEYS.stepArgs, { ...this.stepArgs, [id]: this.argsOf(id).filter((_, i) => i !== index) });
+  /** What the chain is built from: marks, params and order (variables not yet filled in). */
+  get chainContext(): ChainContext {
+    return { marks: this.selectedMarks, params: this.params, order: this.order };
   }
 
-  /** Run order of the chained commands (always complete, `test` last). */
+  /** Run order of the chained commands (always complete, `last` ones at the end). */
   get order(): StepId[] {
     return commandOrder(this.state.get<string[]>(KEYS.stepOrder, [])).map((s) => s.id);
   }
   setOrder(order: readonly StepId[]) {
     return this.state.update(KEYS.stepOrder, [...order]);
-  }
-
-  /** The `release` sub-option of the build step. */
-  get release(): boolean {
-    return this.state.get<boolean>(KEYS.release, false);
-  }
-  setRelease(value: boolean) {
-    return this.state.update(KEYS.release, value);
   }
 
   /** Built-in custom commands (from code) followed by the user's saved ones. */
@@ -200,16 +180,7 @@ export class Store {
 
   /** The chain setup as it is right now. */
   get snapshot(): PresetState {
-    return sanitizeState({
-      steps: this.steps,
-      order: this.order,
-      marks: this.selectedMarks,
-      release: this.release,
-      debugOnly: this.debugOnly,
-      buildArgs: this.buildArgs,
-      pytestArgs: this.pytestArgs,
-      stepArgs: this.stepArgs,
-    });
+    return sanitizeState({ steps: this.steps, order: this.order, marks: this.selectedMarks, params: this.params });
   }
 
   /** Puts a saved setup back. Marks that no longer exist are skipped; returns them so the user can be told. */
@@ -219,11 +190,7 @@ export class Store {
     await this.state.update(KEYS.steps, s.steps);
     await this.setOrder(s.order);
     await this.state.update(KEYS.selectedMarks, s.marks);
-    await this.setRelease(s.release);
-    await this.setDebugOnly(s.debugOnly);
-    await this.state.update(KEYS.buildArgs, s.buildArgs);
-    await this.state.update(KEYS.pytestArgs, s.pytestArgs);
-    await this.state.update(KEYS.stepArgs, s.stepArgs);
+    await this.setParams(s.params);
     return skipped;
   }
 

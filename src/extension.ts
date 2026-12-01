@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { toolExecutable, buildChain, singleCommand, chainWarnings, modifierCommands, runButtonTooltip, isValidDeviceName, listTestFiles, listTestFolders, isValidMarkName, pytestArgsError, splitArgs, splitStepArgs, shiftStep, testArgsForPaths, type ChainExtras } from "./core";
+import { toolExecutable, buildChain, singleCommand, chainWarnings, modifierCommands, runButtonTooltip, isValidDeviceName, listTestFiles, listTestFolders, isValidMarkName, pytestArgsError, shiftStep, testArgsForPaths, STEPS, type ChainContext } from "./core";
+import { addable, CUSTOM, mapValues, paramDef, valueError } from "./params";
 import { currentBranch, gitHeadPath } from "./runner";
 import { readDeviceInfo, setDeviceArgs } from "./toolAdapter";
 import { customError, type CustomCommand } from "./custom";
@@ -12,7 +13,7 @@ import { expandVariables, variableHelp } from "./variables";
 import { getTerminal, runInTerminal, runShellInNewTerminal, runShellInTerminal, runToolInNewTerminal } from "./terminal";
 import { Store } from "./store";
 import { branchLinks, ticketFromBranch } from "./branchLinks";
-import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, SETTINGS, STATE_DIR_NAME, STATUS_FILE_NAME, TOOL } from "./constants";
+import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, SETTINGS, STATE_DIR_NAME, STATUS_FILE_NAME, TOOL, type ParamDef, type StepId } from "./constants";
 import { cardLinks, deviceUrl, isWebUrl } from "./deviceLinks";
 import { DeviceView } from "./deviceView";
 import { DevicesProvider, type DeviceNode } from "./devicesView";
@@ -21,15 +22,6 @@ import { TestLens } from "./testLens";
 import { PanelProvider, StepDragController, type Node } from "./views";
 
 const ADD_DEVICE = "$(add) Add new device…";
-
-/** splitArgs that treats an unparsable string (unterminated quote) as no extra args. */
-function safeSplit(input: string): string[] {
-  try {
-    return splitArgs(input);
-  } catch {
-    return [];
-  }
-}
 
 export function activate(context: vscode.ExtensionContext) {
   // ---- settings (VS Code Settings UI, "Bilbo") ----
@@ -59,7 +51,7 @@ export function activate(context: vscode.ExtensionContext) {
   runButton.command = "bilbo.runPipeline";
   runButton.show();
   const updateRunButton = () => {
-    const chain = buildChain(store.steps, store.selectedMarks, store.release, safeSplit(store.pytestArgs), [], store.extras);
+    const chain = buildChain(store.steps, store.chainContext);
     runButton.tooltip = runButtonTooltip(chain, chainWarnings(store.steps, store.order));
   };
   panel.onDidChangeTreeData(updateRunButton);
@@ -299,27 +291,55 @@ export function activate(context: vscode.ExtensionContext) {
     return error ? undefined : out;
   }
 
-  /** The extra pytest and build arguments with their variables filled in. */
-  function resolvedArgs(): { pytest: string[]; extras: ChainExtras } | undefined {
-    const pytest = expand(store.pytestArgs);
-    const build = expand(store.buildArgs);
-    if (pytest === undefined || build === undefined) return;
-    try {
-      const stepArgs = splitStepArgs(store.stepArgs, expand);
-      if (!stepArgs) return;
-      return { pytest: splitArgs(pytest), extras: { ...store.extras, buildArgs: splitArgs(build), stepArgs } };
-    } catch (e) {
-      vscode.window.showErrorMessage(`Not running: ${(e as Error).message}.`);
-    }
+  /** Asks for a param's value, suggesting `current`, then what was saved last time, then the declared default. */
+  function askValue(step: StepId, id: string, def: ParamDef, current?: string, allowEmpty = false): Thenable<string | undefined> {
+    return vscode.window.showInputBox({
+      title: `${step}: ${def.label}`,
+      prompt: `${def.prompt ?? def.description}. Variables: ${variableHelp()}.${allowEmpty ? " Leave empty to clear." : ""}`,
+      placeHolder: def.placeholder,
+      value: current ?? store.savedValue(step, id) ?? def.default,
+      validateInput: (v) => (allowEmpty && !v.trim() ? undefined : valueError(def, v)),
+    });
   }
 
-  /** Builds and sends the chain for the checked commands; `files` (relative to testing/) go to the test step. */
-  async function runChain(folder: string, files: string[] = [], extraPytestArgs: string[] = []) {
-    // Running files always includes the test step, even if it isn't ticked.
-    const enabled = files.length ? [...new Set([...store.steps, "test" as const])] : store.steps;
-    const resolved = resolvedArgs();
-    if (!resolved) return;
-    const chain = buildChain(enabled, store.selectedMarks, store.release, [...resolved.pytest, ...extraPytestArgs], files, resolved.extras);
+  /**
+   * What the chain is built from, ready to run: params that ask every time are asked, then the
+   * variables in every value of the commands in `ids` are filled in. Undefined if cancelled or a
+   * value can't be used (the reason is shown).
+   */
+  async function prepareContext(ids: readonly StepId[], extraArgs: string[] = []): Promise<ChainContext | undefined> {
+    for (const id of ids) {
+      for (const [index, entry] of store.entriesOf(id).entries()) {
+        const def = paramDef(entry.id);
+        if (!def?.askEachRun || def.kind === "flag") continue;
+        const value = await askValue(id, entry.id, def, entry.value);
+        if (value === undefined) return undefined;
+        await store.setParamValue(id, index, value);
+      }
+    }
+    const used = Object.fromEntries(ids.map((id) => [id, store.entriesOf(id)]));
+    const params = mapValues(used, expand);
+    if (!params) return undefined;
+    for (const list of Object.values(params)) {
+      for (const e of list ?? []) {
+        const error = paramDef(e.id)?.kind === "raw" && e.value ? pytestArgsError(e.value) : undefined;
+        if (error) {
+          vscode.window.showErrorMessage(`Not running: ${error}.`);
+          return undefined;
+        }
+      }
+    }
+    return { ...store.chainContext, params, extraArgs };
+  }
+
+  /** Builds and sends the chain for the checked commands; `files` (relative to testing/) go to the command that takes files. */
+  async function runChain(folder: string, files: string[] = [], extraArgs: string[] = []) {
+    // Running files always includes the command that takes them, even if it isn't ticked.
+    const filesStep = STEPS.find((s) => s.files);
+    const enabled = files.length && filesStep ? [...new Set([...store.steps, filesStep.id])] : store.steps;
+    const ctx = await prepareContext(enabled, extraArgs);
+    if (!ctx) return;
+    const chain = buildChain(enabled, ctx, files);
     if (!chain.length) {
       vscode.window.showInformationMessage("Check at least one command under “Commands” first.");
       return;
@@ -364,9 +384,9 @@ export function activate(context: vscode.ExtensionContext) {
       if (line !== undefined) await runShell(folder, line, node.step.label);
       return;
     }
-    const resolved = resolvedArgs();
-    if (!resolved) return;
-    const command = singleCommand(node.step.id, store.steps, store.selectedMarks, store.release, resolved.pytest, resolved.extras);
+    const ctx = await prepareContext([node.step.id]);
+    if (!ctx) return;
+    const command = singleCommand(node.step.id, store.steps, ctx);
     if (command) await run(folder, command);
   }
 
@@ -415,7 +435,7 @@ export function activate(context: vscode.ExtensionContext) {
   async function savePreset() {
     const name = await vscode.window.showInputBox({
       title: "Save current setup as a preset",
-      prompt: "Saves the ticked commands and modifiers, their order, marks, release / debug only, and all extra arguments.",
+      prompt: "Saves the ticked commands and modifiers, their order, marks, and all params (flags, values and extra arguments).",
       placeHolder: "e.g. nightly smoke",
       validateInput: (v) => presetNameError(v, store.presets),
     });
@@ -548,19 +568,6 @@ export function activate(context: vscode.ExtensionContext) {
     if (folder) await runChain(folder);
   }
 
-  async function editBuildArgs() {
-    const value = await vscode.window.showInputBox({
-      title: "Extra build arguments",
-      prompt: `Appended to \`${TOOL.name} ${TOOL.commands.build}\` (after ${TOOL.flags.release}). Variables: ${variableHelp()}. Leave empty to clear.`,
-      placeHolder: "-p offbrand_container -p knockoff_router",
-      value: store.buildArgs,
-      validateInput: (v) => pytestArgsError(v),
-    });
-    if (value === undefined) return;
-    await store.setBuildArgs(value);
-    panel.refresh();
-  }
-
   async function runStepInNewTerminal(node?: Node) {
     if (node?.kind !== "step" || node.step.section !== "tool" || node.step.transfer) return;
     const folder = await requireFolder();
@@ -569,54 +576,65 @@ export function activate(context: vscode.ExtensionContext) {
     else await runToolInNewTerminal(folder, node.step.label, [...(node.step.command ?? [node.step.id])]);
   }
 
-  async function addStepArg(node?: Node) {
+  /** The + on a command: pick one of its params (or a custom argument), ask for its value if it has one, switch it on. */
+  async function addParam(node?: Node) {
     if (node?.kind !== "step") return;
-    const text = await vscode.window.showInputBox({
-      title: `Extra argument for ${node.step.label}`,
-      prompt: `Appended to the ${node.step.label} command (one or several words). Variables: ${variableHelp()}.`,
-      placeHolder: node.step.id === "test" ? "-k dhcp" : "-p offbrand_container",
-      validateInput: (v) => (v.trim() ? pytestArgsError(v) : "Enter an argument"),
-    });
-    if (text === undefined) return;
-    await store.addStepArg(node.step.id, text);
+    const step = node.step;
+    const choices = addable(step, store.entriesOf(step.id));
+    let id: string = CUSTOM;
+    if (choices.length) {
+      const picked = await vscode.window.showQuickPick(
+        [
+          ...choices.map(({ id, def }) => ({
+            label: `$(${def.icon}) ${def.label}`,
+            description: def.kind === "flag" ? def.flag : def.kind === "value" ? `${def.flag} <value>` : "",
+            detail: def.description,
+            id,
+          })),
+          { label: "", kind: vscode.QuickPickItemKind.Separator, id: "" },
+          { label: "$(add) Custom argument…", detail: "Any arguments, typed as you would on the command line", id: CUSTOM },
+        ],
+        { title: `Add an argument to ${step.label}`, matchOnDetail: true },
+      );
+      if (!picked) return;
+      id = picked.id;
+    }
+    const def = paramDef(id)!;
+    if (def.kind === "flag") await store.addParam(step.id, { id });
+    else {
+      // A custom argument has no saved value to suggest: it is a new thing each time.
+      const value = id === CUSTOM ? await askValue(step.id, id, def, "") : await askValue(step.id, id, def);
+      if (value === undefined) return;
+      await store.addParam(step.id, { id, value: value.trim() });
+    }
     panel.refresh();
   }
 
-  async function editStepArg(node?: Node) {
-    if (node?.kind !== "stepArg") return;
-    const text = await vscode.window.showInputBox({
-      title: `Edit extra argument for ${node.step}`,
-      prompt: `Variables: ${variableHelp()}.`,
-      value: node.text,
-      validateInput: (v) => (v.trim() ? pytestArgsError(v) : "Enter an argument (use the trash button to remove it)"),
-    });
-    if (text === undefined) return;
-    await store.updateStepArg(node.step, node.index, text);
+  /** Click on a param row: change its value (a pinned one that is off gets switched on; emptying a pinned one switches it off). */
+  async function editParam(node?: Node) {
+    if (node?.kind !== "param") return;
+    const def = paramDef(node.id);
+    if (!def || def.kind === "flag") return;
+    const value = await askValue(node.step, node.id, def, node.entry?.value ?? (node.id === CUSTOM ? "" : undefined), node.pinned);
+    if (value === undefined) return;
+    if (node.index !== undefined) {
+      if (value.trim()) await store.setParamValue(node.step, node.index, value);
+      else await store.removeParam(node.step, node.index);
+    } else if (value.trim()) {
+      await store.addParam(node.step, { id: node.id, value: value.trim() });
+    }
     panel.refresh();
   }
 
-  async function removeStepArg(node?: Node) {
-    if (node?.kind !== "stepArg") return;
-    await store.removeStepArg(node.step, node.index);
+  async function removeParam(node?: Node) {
+    if (node?.kind !== "param" || node.index === undefined) return;
+    await store.removeParam(node.step, node.index);
     panel.refresh();
   }
 
   async function shift(node: Node | undefined, delta: -1 | 1) {
     if (node?.kind !== "step") return;
     await store.setOrder(shiftStep(store.order, node.step.id, delta));
-    panel.refresh();
-  }
-
-  async function editPytestArgs() {
-    const value = await vscode.window.showInputBox({
-      title: "Extra pytest arguments",
-      prompt: `Appended to \`${TOOL.name} ${TOOL.commands.test}\` (after ${TOOL.flags.marks}). Variables: ${variableHelp()}. Leave empty to clear.`,
-      placeHolder: "-k dhcp -x -v   or   tests/knockoff_system/test_dhcp_pool.py",
-      value: store.pytestArgs,
-      validateInput: (v) => pytestArgsError(v),
-    });
-    if (value === undefined) return;
-    await store.setPytestArgs(value);
     panel.refresh();
   }
 
@@ -646,8 +664,10 @@ export function activate(context: vscode.ExtensionContext) {
         const checked = state === vscode.TreeItemCheckboxState.Checked;
         if (node.kind === "mark") await store.setMarkChecked(node.name, checked);
         if (node.kind === "step") await store.setStepEnabled(node.step.id, checked);
-        if (node.kind === "release") await store.setRelease(checked);
-        if (node.kind === "debugOnly") await store.setDebugOnly(checked);
+        if (node.kind === "param" && node.pinned) {
+          if (checked && node.index === undefined) await store.addParam(node.step, { id: node.id });
+          if (!checked && node.index !== undefined) await store.removeParam(node.step, node.index);
+        }
       }
       panel.refresh();
     }),
@@ -708,17 +728,15 @@ export function activate(context: vscode.ExtensionContext) {
       panel.refresh();
     }),
     vscode.commands.registerCommand("bilbo.addMark", addMark),
-    vscode.commands.registerCommand("bilbo.editPytestArgs", editPytestArgs),
-    vscode.commands.registerCommand("bilbo.addStepArg", addStepArg),
-    vscode.commands.registerCommand("bilbo.editStepArg", editStepArg),
-    vscode.commands.registerCommand("bilbo.removeStepArg", removeStepArg),
+    vscode.commands.registerCommand("bilbo.addParam", addParam),
+    vscode.commands.registerCommand("bilbo.editParam", editParam),
+    vscode.commands.registerCommand("bilbo.removeParam", removeParam),
     vscode.commands.registerCommand("bilbo.moveStepUp", (node?: Node) => shift(node, -1)),
     vscode.commands.registerCommand("bilbo.moveStepDown", (node?: Node) => shift(node, 1)),
     vscode.commands.registerCommand("bilbo.resetOrder", async () => {
       await store.setOrder([]);
       panel.refresh();
     }),
-    vscode.commands.registerCommand("bilbo.editBuildArgs", editBuildArgs),
     vscode.commands.registerCommand("bilbo.runStepNewTerminal", runStepInNewTerminal),
     vscode.commands.registerCommand("bilbo.selectPanels", selectPanels),
     vscode.commands.registerCommand("bilbo.removeMark", async (node: Node) => {

@@ -2,7 +2,7 @@
   "name": "bilbo-vscode",
   "displayName": "Bilbo",
   "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "publisher": "local",
   "license": "MIT",
   "private": true,
@@ -166,12 +166,6 @@
         "icon": "$(add)"
       },
       {
-        "command": "bilbo.editPytestArgs",
-        "title": "Edit Extra Pytest Arguments…",
-        "category": "Bilbo",
-        "icon": "$(edit)"
-      },
-      {
         "command": "bilbo.removeMark",
         "title": "Remove Pytest Mark",
         "category": "Bilbo",
@@ -206,33 +200,10 @@
         "icon": "$(link-external)"
       },
       {
-        "command": "bilbo.editBuildArgs",
-        "title": "Edit Extra Build Arguments…",
-        "category": "Bilbo",
-        "icon": "$(edit)"
-      },
-      {
         "command": "bilbo.runStepNewTerminal",
         "title": "Run in New Terminal",
         "category": "Bilbo",
         "icon": "$(terminal-view-icon)"
-      },
-      {
-        "command": "bilbo.addStepArg",
-        "title": "Add Extra Argument…",
-        "category": "Bilbo",
-        "icon": "$(add)"
-      },
-      {
-        "command": "bilbo.editStepArg",
-        "title": "Edit Extra Argument…",
-        "category": "Bilbo"
-      },
-      {
-        "command": "bilbo.removeStepArg",
-        "title": "Remove Extra Argument",
-        "category": "Bilbo",
-        "icon": "$(trash)"
       },
       {
         "command": "bilbo.moveStepUp",
@@ -274,6 +245,23 @@
       {
         "command": "bilbo.deletePreset",
         "title": "Delete Preset",
+        "category": "Bilbo",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "bilbo.addParam",
+        "title": "Add Argument…",
+        "category": "Bilbo",
+        "icon": "$(add)"
+      },
+      {
+        "command": "bilbo.editParam",
+        "title": "Change Argument Value…",
+        "category": "Bilbo"
+      },
+      {
+        "command": "bilbo.removeParam",
+        "title": "Remove Argument",
         "category": "Bilbo",
         "icon": "$(trash)"
       },
@@ -353,23 +341,23 @@
           "when": "false"
         },
         {
-          "command": "bilbo.addStepArg",
-          "when": "false"
-        },
-        {
-          "command": "bilbo.editStepArg",
-          "when": "false"
-        },
-        {
-          "command": "bilbo.removeStepArg",
-          "when": "false"
-        },
-        {
           "command": "bilbo.moveStepUp",
           "when": "false"
         },
         {
           "command": "bilbo.moveStepDown",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.addParam",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.editParam",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.removeParam",
           "when": "false"
         }
       ],
@@ -475,13 +463,13 @@
           "group": "inline"
         },
         {
-          "command": "bilbo.addStepArg",
+          "command": "bilbo.addParam",
           "when": "view == bilbo.panel && viewItem =~ /^step\\.[\\w-]+\\.args/",
           "group": "inline@0"
         },
         {
-          "command": "bilbo.removeStepArg",
-          "when": "view == bilbo.panel && viewItem == step.arg",
+          "command": "bilbo.removeParam",
+          "when": "view == bilbo.panel && viewItem == param.entry",
           "group": "inline"
         },
         {

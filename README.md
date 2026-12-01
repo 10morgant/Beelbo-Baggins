@@ -21,9 +21,8 @@ A card at the top of the Bilbo side bar, plus a status bar item, showing:
 ### Commands view
 Tick the commands you want and run them as one chain, in a fixed, sensible order:
 - **Modifiers**: `skip-jenkins` and `skip-jeff` change how the tests run: each runs its own bilbo command first and adds a flag to `test`. Ticked modifiers also run first when you change the device, in the same call, so the device is set with them already applied.
-- **Commands**: `clean`, `build` (with a `release` option), `bundle`, `sync` and `test`.
-- Under `build`: `release`, and **build args** for any extra arguments.
-- Under `test`: a **debug only** option that puts `--debug-only` in front of the rest of the arguments, then **pytest marks** (built-in ones, plus any you add) and type **extra pytest arguments**. Each of these is independent, so you can tick a single mark or build without release.
+- **Commands**: `clean`, `build`, `bundle`, `sync` and `test`.
+- Under `build`: **release** and **build args** (any other arguments), shown by default. Under `test`: **debug only** (puts `--debug-only` in front of the rest) and **pytest args**, also shown by default, then the **pytest marks** (built-in ones, plus any you add). Each is independent, so you can tick a single mark or build without release. Every other option a command takes is hidden until you add it (see Arguments below).
 - The **Run** row shows the exact command that will run. Warns instead of running a chain that is certain to fail.
 - Hover a command and press ▶ to run **just that one**. The **clear** button unticks everything.
 - 🐝 in the status bar, next to the device selector, runs the current chain from anywhere.
@@ -35,10 +34,15 @@ A **Devices** view in the Bilbo side bar lists every device (the built-in ones a
 A **History** section in the commands view remembers recently run chains and commands (including custom ones). Click an entry to run it again; the button on the heading clears it. The save button on an entry turns it into a custom command (you can edit the name and the line first). History keeps what actually ran, so any variables (see below) are already filled in. How many are kept is a setting (see below).
 
 ### Presets
-The **Presets** section saves the whole chain setup so you can switch between them: the ticked commands and modifiers, their run order, release, debug only, marks, build and pytest args, and the `+` extra arguments. Press **+** on the Presets heading to save the current setup under a name, click a preset to load it, use the save button on a row to replace it with the current setup, the trash button to delete it, or right-click → **Rename**. Marks that have since been removed are skipped (you're told which). Presets are stored in VS Code, not in a file.
+The **Presets** section saves the whole chain setup so you can switch between them: the ticked commands and modifiers, their run order, marks, and every argument (flags and values) added to a command. Press **+** on the Presets heading to save the current setup under a name, click a preset to load it, use the save button on a row to replace it with the current setup, the trash button to delete it, or right-click → **Rename**. Marks that have since been removed are skipped (you're told which). Presets are stored in VS Code, not in a file.
 
-### Extra arguments per command
-Hover a command (clean, build, bundle, sync, test) and press **+** to add an extra argument. It shows as a row under the command and is appended to that command when it runs (for `test`, with the pytest arguments, before the marks). One entry can hold several words (`-p foo -q`). Click a row to edit it, or press its trash button to remove it. Variables work here too (see Custom commands). These are in addition to the existing *build args* and *pytest args* rows.
+### Arguments (optional flags and values)
+Most commands have options you rarely need, so they are hidden. Hover a command (clean, build, bundle, sync, test) and press **+**: you get the list of options that command takes (for example `product`, `keyword`, `stop at first failure`), plus **Custom argument…** for anything else, typed as you would on the command line. Picking one that needs a value asks for it; the value is checked, **remembered** (so adding the option again suggests it), and shown as a row under the command that is part of the chain. Click a row to change its value, or press its trash button to remove it. A flag (like `stop at first failure`) has no value.
+- Some options **ask every time** the command runs, suggesting the last value.
+- Some options are **shared**: one value for every command that has them (for example `product` is the same for build, sync and bundle). Changing it on one command changes it on all; you still choose which commands get it.
+- A few options are **pinned**, so they are always visible (release, build args, debug only, pytest args). A pinned flag is a checkbox; a pinned value is a row you click to set (empty it to clear).
+- Variables work in values (see Custom commands).
+Which options a command takes, how they are asked for and what is pinned is all declared in `src/constants.ts` (see `DEVELOP.md`).
 
 ### Change the order commands run in
 Drag a command onto another to run it just before that one (drop on `test`, or on the Commands heading, to make it the last one before `test`). Or right-click a command → **Move Up / Move Down**; right-click the **Commands** heading → **Reset Command Order**. `test` can't be moved and always runs last, because bilbo hands everything after `test` to pytest. Modifiers always run first. The numbers in the list and the Run row show the new order, and you get a warning for orders that make little sense (bundle before build, clean after build).
