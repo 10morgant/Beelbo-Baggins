@@ -69,8 +69,8 @@ describe("what a command shows and runs", () => {
     expect(rest).toEqual(["-k", "x"]);
   });
   test("addable: declared, not pinned, not already on", () => {
-    expect(addable(step("build"), []).map((a) => a.id)).toEqual(["product"]);
-    expect(addable(step("build"), [{ id: "product", value: "a" }])).toEqual([]);
+    expect(addable(step("build"), []).map((a) => a.id)).toEqual(["product", "buildArgs"]);
+    expect(addable(step("build"), [{ id: "product", value: "a" }, { id: "buildArgs", value: "-q" }])).toEqual([]);
     expect(addable(step("test"), [{ id: "keyword", value: "a" }]).map((a) => a.id)).toEqual(["exitFirst"]);
     expect(addable(step("clean"), [])).toEqual([]);
   });

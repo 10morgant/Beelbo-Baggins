@@ -254,7 +254,7 @@ const STEP_DEFS = [
   { id: "skip-jenkins", description: `${TOOL.name} skip-jenkins first, ${SKIP_JENKINS_FLAG} on test`, icon: "circle-slash", color: "charts.yellow", section: "modifier", command: ["skip-jenkins"], flag: SKIP_JENKINS_FLAG },
   { id: "skip-jeff", description: `${TOOL.name} skip-jeff first, ${SKIP_JEFF_FLAG} on test`, icon: "circle-slash", color: "charts.orange", section: "modifier", command: ["skip-jeff"], flag: SKIP_JEFF_FLAG },
   { id: "clean", description: `${TOOL.name} ${TOOL.commands.build} ${TOOL.flags.clean}`, icon: "trash", color: "charts.red", section: "command", command: [TOOL.commands.build, TOOL.flags.clean] },
-  { id: "build", description: "build product artifacts", icon: "tools", color: "charts.blue", section: "command", command: [TOOL.commands.build], params: [{ id: "release", pinned: true }, { id: "buildArgs", pinned: true }, "product"] },
+  { id: "build", description: "build product artifacts", icon: "tools", color: "charts.blue", section: "command", command: [TOOL.commands.build], params: [{ id: "release", pinned: true }, "product", "buildArgs"] },
   { id: "bundle", description: "zip the built products", icon: "package", color: "charts.purple", section: "command", params: ["product"] },
   { id: "sync", description: "sync tests to the target", icon: "sync", color: "charts.green", section: "command", params: ["product"] },
   {

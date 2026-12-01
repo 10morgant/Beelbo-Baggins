@@ -2,7 +2,7 @@
   "name": "bilbo-vscode",
   "displayName": "Bilbo",
   "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
-  "version": "0.6.0",
+  "version": "0.6.2",
   "publisher": "local",
   "license": "MIT",
   "private": true,

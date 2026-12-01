@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { VARIABLES } from "../src/constants";
-import { expandVariables, variableHelp } from "../src/variables";
+import { expandVariables, variableHelp, variableLines } from "../src/variables";
 
 const values = { device: "sensor-board", firmware: "GREAT_ESCAPE", branch: "feature/ABC-123-x", ticket: "ABC-123", folder: "/w/bb" };
 
@@ -21,7 +21,11 @@ describe("expandVariables", () => {
     expect(r.error).toContain("not safe");
     expect(expandVariables("{branch}", { branch: "a b" }).error).toBeDefined();
   });
-  test("variableHelp lists them all", () => {
+  test("variableHelp lists them all on one line, variableLines one per line with what they are", () => {
     for (const name of Object.keys(VARIABLES)) expect(variableHelp()).toContain(`{${name}}`);
+    expect(variableHelp()).not.toContain("\n");
+    const lines = variableLines().split("\n");
+    expect(lines).toHaveLength(Object.keys(VARIABLES).length);
+    for (const line of lines) expect(line).toMatch(/^\{\w+\} = .+/);
   });
 });

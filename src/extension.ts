@@ -9,7 +9,7 @@ import { readDeviceInfo, setDeviceArgs } from "./toolAdapter";
 import { customError, type CustomCommand } from "./custom";
 import { planTransfer } from "./transfer";
 import { presetNameError } from "./presets";
-import { expandVariables, variableHelp } from "./variables";
+import { expandVariables, variableHelp, variableLines } from "./variables";
 import { getTerminal, runInTerminal, runShellInNewTerminal, runShellInTerminal, runToolInNewTerminal } from "./terminal";
 import { Store } from "./store";
 import { branchLinks, ticketFromBranch } from "./branchLinks";
@@ -291,14 +291,45 @@ export function activate(context: vscode.ExtensionContext) {
     return error ? undefined : out;
   }
 
+  /**
+   * A text box like showInputBox, with an info button whose tooltip lists the variables one per line
+   * (the prompt itself is a single wrapped line, so a list can't go there).
+   */
+  function askInput(o: { title: string; prompt: string; placeholder?: string; value?: string; validate?: (v: string) => string | undefined }): Promise<string | undefined> {
+    return new Promise((resolve) => {
+      const box = vscode.window.createInputBox();
+      box.title = o.title;
+      box.prompt = `${o.prompt} Variables: ${variableHelp()} (hover the ⓘ above for what they are)`;
+      box.placeholder = o.placeholder;
+      box.value = o.value ?? "";
+      box.ignoreFocusOut = true;
+      box.buttons = [{ iconPath: new vscode.ThemeIcon("info"), tooltip: variableLines() }];
+      let done = false;
+      const finish = (value?: string) => {
+        if (done) return;
+        done = true;
+        box.dispose();
+        resolve(value);
+      };
+      box.onDidChangeValue((v) => void (box.validationMessage = o.validate?.(v)));
+      box.onDidAccept(() => {
+        const error = o.validate?.(box.value);
+        if (error) box.validationMessage = error;
+        else finish(box.value);
+      });
+      box.onDidHide(() => finish());
+      box.show();
+    });
+  }
+
   /** Asks for a param's value, suggesting `current`, then what was saved last time, then the declared default. */
-  function askValue(step: StepId, id: string, def: ParamDef, current?: string, allowEmpty = false): Thenable<string | undefined> {
-    return vscode.window.showInputBox({
+  function askValue(step: StepId, id: string, def: ParamDef, current?: string, allowEmpty = false): Promise<string | undefined> {
+    return askInput({
       title: `${step}: ${def.label}`,
-      prompt: `${def.prompt ?? def.description}. Variables: ${variableHelp()}.${allowEmpty ? " Leave empty to clear." : ""}`,
-      placeHolder: def.placeholder,
+      prompt: `${def.prompt ?? def.description}.${allowEmpty ? " Leave empty to clear." : ""}`,
+      placeholder: def.placeholder,
       value: current ?? store.savedValue(step, id) ?? def.default,
-      validateInput: (v) => (allowEmpty && !v.trim() ? undefined : valueError(def, v)),
+      validate: (v) => (allowEmpty && !v.trim() ? undefined : valueError(def, v)),
     });
   }
 
@@ -415,12 +446,12 @@ export function activate(context: vscode.ExtensionContext) {
       validateInput: (v) => customError("name", v),
     });
     if (name === undefined) return;
-    const command = await vscode.window.showInputBox({
+    const command = await askInput({
       title: `${verb} custom command (2/2)`,
-      prompt: `Shell command (one line). Runs in the ${TOOL.name} folder with the venv active. Variables: ${variableHelp()}.`,
-      placeHolder: "e.g. ls -la build",
+      prompt: `Shell command (one line). Runs in the ${TOOL.name} folder with the venv active.`,
+      placeholder: "e.g. ls -la build",
       value: existing?.command,
-      validateInput: (v) => customError("command", v),
+      validate: (v) => customError("command", v),
     });
     return command === undefined ? undefined : { name, command };
   }

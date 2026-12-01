@@ -22,7 +22,7 @@ A card at the top of the Bilbo side bar, plus a status bar item, showing:
 Tick the commands you want and run them as one chain, in a fixed, sensible order:
 - **Modifiers**: `skip-jenkins` and `skip-jeff` change how the tests run: each runs its own bilbo command first and adds a flag to `test`. Ticked modifiers also run first when you change the device, in the same call, so the device is set with them already applied.
 - **Commands**: `clean`, `build`, `bundle`, `sync` and `test`.
-- Under `build`: **release** and **build args** (any other arguments), shown by default. Under `test`: **debug only** (puts `--debug-only` in front of the rest) and **pytest args**, also shown by default, then the **pytest marks** (built-in ones, plus any you add). Each is independent, so you can tick a single mark or build without release. Every other option a command takes is hidden until you add it (see Arguments below).
+- Under `build`: **release**, shown by default. Under `test`: **debug only** (puts `--debug-only` in front of the rest) and **pytest args**, also shown by default, then the **pytest marks** (built-in ones, plus any you add). Each is independent, so you can tick a single mark or build without release. Every other option a command takes is hidden until you add it (see Arguments below).
 - The **Run** row shows the exact command that will run. Warns instead of running a chain that is certain to fail.
 - Hover a command and press ▶ to run **just that one**. The **clear** button unticks everything.
 - 🐝 in the status bar, next to the device selector, runs the current chain from anywhere.
@@ -40,8 +40,8 @@ The **Presets** section saves the whole chain setup so you can switch between th
 Most commands have options you rarely need, so they are hidden. Hover a command (clean, build, bundle, sync, test) and press **+**: you get the list of options that command takes (for example `product`, `keyword`, `stop at first failure`), plus **Custom argument…** for anything else, typed as you would on the command line. Picking one that needs a value asks for it; the value is checked, **remembered** (so adding the option again suggests it), and shown as a row under the command that is part of the chain. Click a row to change its value, or press its trash button to remove it. A flag (like `stop at first failure`) has no value.
 - Some options **ask every time** the command runs, suggesting the last value.
 - Some options are **shared**: one value for every command that has them (for example `product` is the same for build, sync and bundle). Changing it on one command changes it on all; you still choose which commands get it.
-- A few options are **pinned**, so they are always visible (release, build args, debug only, pytest args). A pinned flag is a checkbox; a pinned value is a row you click to set (empty it to clear).
-- Variables work in values (see Custom commands).
+- A few options are **pinned**, so they are always visible (release, debug only, pytest args). A pinned flag is a checkbox; a pinned value is a row you click to set (empty it to clear).
+- Variables work in values (see Custom commands); the dialog lists them in one line and the ⓘ button in its title bar shows each with what it is, one per line.
 Which options a command takes, how they are asked for and what is pinned is all declared in `src/constants.ts` (see `DEVELOP.md`).
 
 ### Change the order commands run in
