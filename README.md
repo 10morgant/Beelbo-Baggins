@@ -49,6 +49,9 @@ Which options a command takes, how they are asked for and what is pinned is all 
 ### Change the order commands run in
 Drag a command onto another to run it just before that one (drop on `test`, or on the Commands heading, to make it the last one before `test`). Or right-click a command → **Move Up / Move Down**; right-click the **Commands** heading → **Reset Command Order**. `test` can't be moved and always runs last, because bilbo hands everything after `test` to pytest. Modifiers always run first. The numbers in the list and the Run row show the new order, and you get a warning for orders that make little sense (bundle before build, clean after build).
 
+### Test runs
+Every test file, folder or single test you run (from the Explorer, the editor, or the **Run chain -k** link) is remembered in a **Test runs** section, which appears once there is something in it. Click an entry to run your current chain on it again. Single tests are remembered with their file. The pin button keeps an entry at the top and out of the automatic clean-up, the trash button deletes it, and the button on the heading clears everything that isn't pinned. Running the same target again moves it to the top and keeps its pin. If a file or folder has since been deleted you are told instead of running. How many unpinned entries are kept is a setting (see below).
+
 ### Run test files
 Right-click one or more test files **or folders** under `testing/tests` (in the Explorer or an editor), or press the bee in the title bar of an open test file. It runs your ticked commands with those files added.
 
@@ -96,6 +99,7 @@ Under **Settings → Extensions → Bilbo**:
 - `bilbo.history.maxEntries`: how many recent runs to remember (default 10, `0` turns history off)
 - `bilbo.panels.status`, `bilbo.panels.devices`, `bilbo.panels.commands`: show or hide each panel in the Bilbo side bar (all on by default). You can also use **Choose Panels…** in the `…` menu of any Bilbo panel, or from the Command Palette.
 - `bilbo.remote.picker`: browse the device's files when using the **get** and **put** tools (default off: you type the paths)
+- `bilbo.testHistory.maxEntries`: how many recently run test files, folders and tests to remember besides the pinned ones (default 10, `0` keeps only pinned)
 - `bilbo.testCodeLens.enabled`: show the run link above test functions (default on)
 
 ### Before the links work

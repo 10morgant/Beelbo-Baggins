@@ -5,6 +5,7 @@ import { TOOL } from "./constants";
 import type { CustomCommand } from "./custom";
 import { ago, type HistoryEntry } from "./history";
 import { presetSummary, presetTooltip, type Preset } from "./presets";
+import { runDetail, runLabel, runWhere, sortRuns, targetKind, type TestRun } from "./testHistory";
 import type { Store } from "./store";
 
 export type Node =
@@ -12,6 +13,7 @@ export type Node =
   | { kind: "spacer"; n: number }
   | { kind: "history"; entry: HistoryEntry }
   | { kind: "preset"; preset: Preset }
+  | { kind: "testrun"; run: TestRun }
   | { kind: "custom"; command: CustomCommand }
   | { kind: "mark"; name: string }
   | { kind: "step"; step: Step }
@@ -66,6 +68,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
       ...(id === "command" && STEPS.some((s) => s.chain && s.section === "command") ? [{ kind: "run" } as Node] : []),
       ...(id === "custom" ? this.store.customs.map((command): Node => ({ kind: "custom", command })) : []),
       ...(id === "preset" ? this.store.presets.map((preset): Node => ({ kind: "preset", preset })) : []),
+      ...(id === "testrun" ? sortRuns(this.store.testRuns).map((run): Node => ({ kind: "testrun", run })) : []),
       ...(id === "history" ? this.store.history.map((entry): Node => ({ kind: "history", entry })) : []),
     ];
   }
@@ -74,7 +77,7 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
     if (!node) {
       // Sections are real parents; an empty row between them stands in for spacing.
       // A section with nothing in it is left out altogether.
-      return visibleSections(this.store.customs.length, this.store.history.length).flatMap((id, i): Node[] => [
+      return visibleSections(this.store.customs.length, this.store.history.length, this.store.testRuns.length).flatMap((id, i): Node[] => [
         ...(i > 0 ? [{ kind: "spacer", n: i } as Node] : []),
         { kind: "group", id },
       ]);
@@ -123,6 +126,19 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         item.iconPath = new vscode.ThemeIcon("bookmark", new vscode.ThemeColor("terminal.ansiCyan"));
         item.contextValue = "preset.entry";
         item.command = { command: "bilbo.loadPreset", title: "Load preset", arguments: [node] };
+        return item;
+      }
+      case "testrun": {
+        const r = node.run;
+        const item = new vscode.TreeItem(runLabel(r), vscode.TreeItemCollapsibleState.None);
+        item.id = r.id;
+        const where = runWhere(r);
+        item.description = [where, r.pinned ? "" : ago(r.at)].filter(Boolean).join("  ·  ");
+        item.tooltip = `${runDetail(r)}\n\n${r.pinned ? "Pinned. " : ""}Click to run with the current chain`;
+        const icon = { test: "symbol-method", file: "file-code", folder: "folder", many: "files" }[targetKind(r)];
+        item.iconPath = r.pinned ? new vscode.ThemeIcon("pinned", new vscode.ThemeColor("charts.yellow")) : new vscode.ThemeIcon(icon, new vscode.ThemeColor("charts.green"));
+        item.contextValue = r.pinned ? "testrun.pinned" : "testrun.entry";
+        item.command = { command: "bilbo.runTestRun", title: "Run again", arguments: [node] };
         return item;
       }
       case "history": {

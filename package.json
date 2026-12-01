@@ -2,7 +2,7 @@
   "name": "bilbo-vscode",
   "displayName": "Bilbo",
   "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "publisher": "local",
   "license": "MIT",
   "private": true,
@@ -266,6 +266,36 @@
         "icon": "$(trash)"
       },
       {
+        "command": "bilbo.runTestRun",
+        "title": "Run This Test Again",
+        "category": "Bilbo",
+        "icon": "$(play)"
+      },
+      {
+        "command": "bilbo.pinTestRun",
+        "title": "Pin Test Run",
+        "category": "Bilbo",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "bilbo.unpinTestRun",
+        "title": "Unpin Test Run",
+        "category": "Bilbo",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "bilbo.deleteTestRun",
+        "title": "Delete Test Run",
+        "category": "Bilbo",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "bilbo.clearTestRuns",
+        "title": "Clear Unpinned Test Runs",
+        "category": "Bilbo",
+        "icon": "$(clear-all)"
+      },
+      {
         "command": "bilbo.promoteHistory",
         "title": "Save as Custom Command…",
         "category": "Bilbo",
@@ -358,6 +388,26 @@
         },
         {
           "command": "bilbo.removeParam",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.runTestRun",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.pinTestRun",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.unpinTestRun",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.deleteTestRun",
+          "when": "false"
+        },
+        {
+          "command": "bilbo.clearTestRuns",
           "when": "false"
         }
       ],
@@ -521,6 +571,26 @@
           "command": "bilbo.runStepNewTerminal",
           "when": "view == bilbo.panel && viewItem =~ /\\.tool$/",
           "group": "inline@2"
+        },
+        {
+          "command": "bilbo.pinTestRun",
+          "when": "view == bilbo.panel && viewItem == testrun.entry",
+          "group": "inline@1"
+        },
+        {
+          "command": "bilbo.unpinTestRun",
+          "when": "view == bilbo.panel && viewItem == testrun.pinned",
+          "group": "inline@1"
+        },
+        {
+          "command": "bilbo.deleteTestRun",
+          "when": "view == bilbo.panel && viewItem =~ /^testrun\\./",
+          "group": "inline@2"
+        },
+        {
+          "command": "bilbo.clearTestRuns",
+          "when": "view == bilbo.panel && viewItem == group.testrun",
+          "group": "inline"
         }
       ]
     },
@@ -558,6 +628,13 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show a **Run chain -k <test>** link above each test definition in the test files, to run the current chain with just that test."
+        },
+        "bilbo.testHistory.maxEntries": {
+          "type": "integer",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 100,
+          "markdownDescription": "How many recently run test files, folders and single tests to remember in the **Test runs** section, besides the ones you pin (pinned runs are never removed automatically). `0` keeps only pinned runs."
         }
       }
     }

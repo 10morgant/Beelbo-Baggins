@@ -52,6 +52,8 @@ describe("constants.ts is the single source of editable values", () => {
     const props = pkg.contributes.configuration.properties;
     expect(props[constants.SETTINGS.historySize.key].default).toBe(constants.SETTINGS.historySize.default);
     expect(props[constants.SETTINGS.historySize.key].maximum).toBe(constants.SETTINGS.historySize.max);
+    expect(props[constants.SETTINGS.testHistorySize.key].default).toBe(constants.SETTINGS.testHistorySize.default);
+    expect(props[constants.SETTINGS.testHistorySize.key].maximum).toBe(constants.SETTINGS.testHistorySize.max);
     expect(props[constants.SETTINGS.testCodeLens.key].default).toBe(constants.SETTINGS.testCodeLens.default);
     expect(props[constants.SETTINGS.remotePicker.key].default).toBe(constants.SETTINGS.remotePicker.default);
     for (const p of Object.values(constants.SETTINGS.panels)) expect(props[p.key].default).toBe(p.default);
@@ -80,6 +82,11 @@ describe("constants.ts is the single source of editable values", () => {
     // Rows under a command: only a param that is switched on (not a pinned one) can be removed.
     const when = (cmd: string) => pkg.contributes.menus["view/item/context"].find((m: { command: string }) => m.command === cmd).when as string;
     expect(when("bilbo.removeParam")).toContain("viewItem == param.entry");
+    // Test runs: pin only unpinned ones, unpin only pinned ones, delete either.
+    expect(when("bilbo.pinTestRun")).toContain("testrun.entry");
+    expect(when("bilbo.unpinTestRun")).toContain("testrun.pinned");
+    const del = new RegExp(/=~ \/(.*)\/$/.exec(when("bilbo.deleteTestRun"))![1]);
+    expect(del.test("testrun.entry") && del.test("testrun.pinned")).toBe(true);
   });
 
   test("every param is well formed and every command's params are declared", () => {

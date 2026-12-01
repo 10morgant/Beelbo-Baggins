@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { addHistory, trimHistory, type HistoryEntry } from "./history";
 import { type Preset, type PresetState, newPresetId, sanitizeState } from "./presets";
+import { clearUnpinned, recordRun, removeRun, setPinned, trimRuns, type TestRun, type TestTarget } from "./testHistory";
 import { builtinCustoms, newCustomId, type CustomCommand } from "./custom";
 import { addEntry, migrateLegacy, removeEntry, sanitizeParams, savedKey, setValue, type ArgEntry, type ParamState } from "./params";
 import { BUILTIN_DEVICES, BUILTIN_MARKS, DEFAULT_STEPS, mergeUnique, commandOrder, type ChainContext, type StepId } from "./core";
@@ -24,6 +25,7 @@ const KEYS = {
   customCommands: "bilbo.customCommands",
   history: "bilbo.history",
   presets: "bilbo.presets",
+  testRuns: "bilbo.testRuns",
   stepOrder: "bilbo.stepOrder",
 };
 
@@ -209,6 +211,27 @@ export class Store {
   }
   removePreset(id: string) {
     return this.state.update(KEYS.presets, this.presets.filter((p) => p.id !== id));
+  }
+
+  /** Test files, folders and single tests that were run, pinned ones first. */
+  get testRuns(): TestRun[] {
+    return this.state.get<TestRun[]>(KEYS.testRuns, []);
+  }
+  /** Records a run of `target`, keeping the `max` newest unpinned ones (pinned ones are always kept). */
+  recordTestRun(target: TestTarget, max: number) {
+    return this.state.update(KEYS.testRuns, recordRun(this.testRuns, target, max));
+  }
+  pinTestRun(id: string, pinned: boolean) {
+    return this.state.update(KEYS.testRuns, setPinned(this.testRuns, id, pinned));
+  }
+  removeTestRun(id: string) {
+    return this.state.update(KEYS.testRuns, removeRun(this.testRuns, id));
+  }
+  clearTestRuns() {
+    return this.state.update(KEYS.testRuns, clearUnpinned(this.testRuns));
+  }
+  trimTestRuns(max: number) {
+    return this.state.update(KEYS.testRuns, trimRuns(this.testRuns, max));
   }
 
   get history(): HistoryEntry[] {

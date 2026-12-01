@@ -13,7 +13,7 @@ import { expandVariables, variableHelp, variableLines } from "./variables";
 import { getTerminal, runInTerminal, runShellInNewTerminal, runShellInTerminal, runToolInNewTerminal } from "./terminal";
 import { Store } from "./store";
 import { branchLinks, ticketFromBranch } from "./branchLinks";
-import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, SETTINGS, STATE_DIR_NAME, STATUS_FILE_NAME, TOOL, type ParamDef, type StepId } from "./constants";
+import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, SETTINGS, STATE_DIR_NAME, STATUS_FILE_NAME, TESTING_DIR, TOOL, type ParamDef, type StepId } from "./constants";
 import { cardLinks, deviceUrl, isWebUrl } from "./deviceLinks";
 import { statusTooltip, STATUS_COMMANDS } from "./statusTooltip";
 import { DeviceView } from "./deviceView";
@@ -35,6 +35,8 @@ export function activate(context: vscode.ExtensionContext) {
       SETTINGS.historySize.default,
       SETTINGS.historySize.max,
     );
+  const testHistoryMax = () =>
+    clampHistorySize(vscode.workspace.getConfiguration().get(SETTINGS.testHistorySize.key), SETTINGS.testHistorySize.default, SETTINGS.testHistorySize.max);
   const lensEnabled = () => vscode.workspace.getConfiguration().get<boolean>(SETTINGS.testCodeLens.key, SETTINGS.testCodeLens.default);
   const testLens = new TestLens(() => store.folder, lensEnabled);
   const deviceView = new DeviceView();
@@ -368,7 +370,7 @@ export function activate(context: vscode.ExtensionContext) {
   }
 
   /** Builds and sends the chain for the checked commands; `files` (relative to testing/) go to the command that takes files. */
-  async function runChain(folder: string, files: string[] = [], extraArgs: string[] = []) {
+  async function runChain(folder: string, files: string[] = [], extraArgs: string[] = [], testName?: string) {
     // Running files always includes the command that takes them, even if it isn't ticked.
     const filesStep = STEPS.find((s) => s.files);
     const enabled = files.length && filesStep ? [...new Set([...store.steps, filesStep.id])] : store.steps;
@@ -385,6 +387,11 @@ export function activate(context: vscode.ExtensionContext) {
       return;
     }
     await run(folder, chain);
+    // Test files, folders and single tests are remembered so they can be pinned and run again.
+    if (files.length) {
+      await store.recordTestRun({ paths: files, name: testName }, testHistoryMax());
+      panel.refresh();
+    }
   }
 
   async function runTests(clicked?: vscode.Uri, selected?: vscode.Uri[]) {
@@ -568,13 +575,27 @@ export function activate(context: vscode.ExtensionContext) {
     else if (e.line) await runShell(folder, e.line, e.label);
   }
 
+  /** Click on a remembered run: run the current chain on it again (it must still exist). */
+  async function runTestRun(node?: Node) {
+    if (node?.kind !== "testrun") return;
+    const folder = await requireFolder();
+    if (!folder) return;
+    const { paths, name } = node.run;
+    const missing = paths.filter((p) => !existsSync(path.join(folder, TESTING_DIR, p)));
+    if (missing.length) {
+      vscode.window.showWarningMessage(`Not running: ${missing.join(", ")} no longer exists under ${TESTING_DIR}/. Delete this entry.`);
+      return;
+    }
+    await runChain(folder, paths, name ? ["-k", name] : [], name);
+  }
+
   async function runTestByName(uri?: vscode.Uri, name?: string) {
     if (!uri || !name) return;
     const folder = await requireFolder();
     if (!folder) return;
     const { args } = testArgsForPaths(folder, [uri.fsPath]);
     // -k alone would match same-named tests in other files, so the file is passed too.
-    await runChain(folder, args.slice(1), ["-k", name]);
+    await runChain(folder, args.slice(1), ["-k", name], name);
   }
 
   async function openDevicePage(node?: DeviceNode) {
@@ -738,12 +759,36 @@ export function activate(context: vscode.ExtensionContext) {
       panel.refresh();
     }),
     vscode.commands.registerCommand("bilbo.runTestByName", runTestByName),
+    vscode.commands.registerCommand("bilbo.runTestRun", runTestRun),
+    vscode.commands.registerCommand("bilbo.pinTestRun", async (node?: Node) => {
+      if (node?.kind !== "testrun") return;
+      await store.pinTestRun(node.run.id, true);
+      panel.refresh();
+    }),
+    vscode.commands.registerCommand("bilbo.unpinTestRun", async (node?: Node) => {
+      if (node?.kind !== "testrun") return;
+      await store.pinTestRun(node.run.id, false);
+      panel.refresh();
+    }),
+    vscode.commands.registerCommand("bilbo.deleteTestRun", async (node?: Node) => {
+      if (node?.kind !== "testrun") return;
+      await store.removeTestRun(node.run.id);
+      panel.refresh();
+    }),
+    vscode.commands.registerCommand("bilbo.clearTestRuns", async () => {
+      await store.clearTestRuns();
+      panel.refresh();
+    }),
     vscode.commands.registerCommand("bilbo.openDevicePage", openDevicePage),
     vscode.window.registerTreeDataProvider("bilbo.devices", devicesProvider),
     vscode.languages.registerCodeLensProvider({ language: "python" }, testLens),
     vscode.workspace.onDidChangeConfiguration(async (ev) => {
       if (ev.affectsConfiguration(SETTINGS.historySize.key)) {
         await store.trimHistory(historyMax());
+        panel.refresh();
+      }
+      if (ev.affectsConfiguration(SETTINGS.testHistorySize.key)) {
+        await store.trimTestRuns(testHistoryMax());
         panel.refresh();
       }
       if (ev.affectsConfiguration(SETTINGS.testCodeLens.key)) testLens.refresh();

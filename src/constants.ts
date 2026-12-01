@@ -103,6 +103,8 @@ export const SETTINGS = {
   historySize: { key: "bilbo.history.maxEntries", default: 10, max: 100 },
   /** Show "run chain with -k <test>" above test definitions. */
   testCodeLens: { key: "bilbo.testCodeLens.enabled", default: true },
+  /** How many recently run test files, folders and tests to remember besides the pinned ones. */
+  testHistorySize: { key: "bilbo.testHistory.maxEntries", default: 10, max: 100 },
   /** get/put: browse the device's files with a picker (off: type the paths). */
   remotePicker: { key: "bilbo.remote.picker", default: false },
   /** Which side bar panels are shown. The keys are also used in the views' `when` clauses in package.json. */
@@ -234,12 +236,13 @@ interface StepDef {
   modifierFlags?: boolean;
 }
 
-export type Section = "modifier" | "command" | "preset" | "tool" | "custom" | "history";
+export type Section = "modifier" | "command" | "preset" | "testrun" | "tool" | "custom" | "history";
 
 export const SECTIONS: { id: Section; title: string; hint: string; icon: string; color: string }[] = [
   { id: "modifier", title: "Modifiers", hint: "start of chain + flags for test", icon: "settings-gear", color: "charts.yellow" },
   { id: "command", title: "Commands", hint: "checked commands run in this order", icon: "checklist", color: "charts.blue" },
   { id: "preset", title: "Presets", hint: "saved chain setups, click to load", icon: "bookmark", color: "terminal.ansiCyan" },
+  { id: "testrun", title: "Test runs", hint: "tests you ran; pin to keep, click to run again", icon: "beaker", color: "charts.green" },
   { id: "tool", title: "Tools", hint: "run on their own, never chained", icon: "tools", color: "charts.purple" },
   { id: "custom", title: "Custom", hint: "your own shell commands", icon: "terminal-bash", color: "charts.green" },
   { id: "history", title: "History", hint: "recently run, click to run again", icon: "history", color: "charts.orange" },
