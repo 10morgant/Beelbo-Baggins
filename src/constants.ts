@@ -83,10 +83,16 @@ export const TESTS_DIR = "tests";
 
 // --- 2. Terminal ------------------------------------------------------------
 
-/** Name of the one terminal every command runs in. */
+/** Name of the terminal commands run in (more are named `bilbo-ext (2)`, `(3)`, ... when it is busy). */
 export const TERMINAL_NAME = `${TOOL.name}-ext`;
 /** Milliseconds a new terminal is left alone so other extensions can finish activating the venv. */
-export const TERMINAL_TIMING = { integrationWait: 4000, quiet: 1500, maxWait: 10000 };
+export const TERMINAL_TIMING = {
+  integrationWait: 4000,
+  quiet: 1500,
+  maxWait: 10000,
+  /** After typing a command: how long the terminal still counts as busy while waiting for the shell to report that it started. */
+  claim: 3000,
+};
 
 /**
  * The status bar button (next to the device selector) that runs the current chain. Status bar items
@@ -101,6 +107,12 @@ export const RUN_BUTTON_TEXT = "🐝";
 export const SETTINGS = {
   /** How many recent runs to remember. 0 turns history off. */
   historySize: { key: "bilbo.history.maxEntries", default: 10, max: 100 },
+  /**
+   * Where commands run when the terminal is busy with an earlier one:
+   *   reuse: the first terminal that has finished (shell integration tells which); a new one when all are busy
+   *   new:   always a new terminal
+   */
+  terminalMode: { key: "bilbo.terminal.mode", default: "reuse", options: ["reuse", "new"] },
   /** Show "run chain with -k <test>" above test definitions. */
   testCodeLens: { key: "bilbo.testCodeLens.enabled", default: true },
   /** How many recently run test files, folders and tests to remember besides the pinned ones. */
@@ -140,16 +152,23 @@ export interface ParamDef {
   description: string;
   /**
    * flag:  the flag alone (`--release`).
-   * value: a flag followed by a value you are asked for (`-j 8`).
+   * value: one value you are asked for, with a flag in front (`-j 8`) or, without a `flag`, on its own
+   *        as a positional argument (`bilbo cmd <value>`). Can be validated (`pattern`).
    * raw:   free text typed as it should appear, split like a shell would (`-k dhcp -x`); no flag.
    */
   kind: "flag" | "value" | "raw";
-  /** The flag typed before the value, or alone. Not used by `raw`. */
+  /** The flag typed before the value, or alone. Leave it out on a `value` for a positional argument. Not used by `raw`. */
   flag?: string;
   /** value: write `flag=value` as one argument instead of `flag value`. */
   equals?: boolean;
   /** value: a space separated list passes the flag once per word (`-p a b` becomes `-p a -p b`). */
   each?: boolean;
+  /**
+   * value and raw: always shown under the command and always part of it. If it has no value when the
+   * command runs you are asked for one (the run is cancelled if you don't give it). Add `askEachRun`
+   * for a value that is different every time.
+   */
+  required?: boolean;
   /** value and raw: asked for when added; this is the text of the question. */
   prompt?: string;
   placeholder?: string;
@@ -187,6 +206,33 @@ export const PARAMS = {
   },
   keyword: { label: "keyword", description: "only tests matching this expression (pytest -k)", kind: "value", flag: "-k", prompt: "Test name expression", placeholder: "dhcp and not slow", icon: "search", color: "charts.blue" },
   exitFirst: { label: "stop at first failure", description: "pytest -x", kind: "flag", flag: "-x", icon: "debug-stop", color: "charts.red" },
+  // `set-device [--firmware FW] NAME`: an optional flag with a value, then a required positional value
+  // that is different every time. The flag is declared first because options must come before positionals.
+  firmware: {
+    label: "firmware",
+    description: "firmware name to record, instead of the one looked up for the device",
+    kind: "value",
+    flag: "--firmware",
+    prompt: "Firmware name",
+    placeholder: "GREAT_ESCAPE",
+    pattern: /^\S+$/,
+    patternHint: "No spaces",
+    icon: "versions",
+    color: "charts.blue",
+  },
+  deviceName: {
+    label: "device",
+    description: "the device to set; asked every time",
+    kind: "value",
+    required: true,
+    askEachRun: true,
+    prompt: "Device name",
+    placeholder: "sensor-board",
+    pattern: /^[A-Za-z0-9][\w.-]*$/,
+    patternHint: "Letters, digits, . _ -, starting with a letter or digit",
+    icon: "chip",
+    color: "charts.blue",
+  },
   buildArgs: { label: "build args", description: "any other arguments for build, as you would type them", kind: "raw", prompt: "Extra build arguments", placeholder: "-p offbrand_container", icon: "edit", color: "charts.yellow" },
   pytestArgs: { label: "pytest args", description: "any other arguments for pytest, as you would type them", kind: "raw", prompt: "Extra pytest arguments", placeholder: "-v   or   tests/knockoff_system/test_dhcp_pool.py", icon: "edit", color: "charts.yellow" },
   // A value param looks like this (add "jobs" to the `params` of a command to use it):
@@ -256,6 +302,7 @@ const SKIP_JEFF_FLAG = "--skip-my-jeffers";
 const STEP_DEFS = [
   { id: "skip-jenkins", description: `${TOOL.name} skip-jenkins first, ${SKIP_JENKINS_FLAG} on test`, icon: "circle-slash", color: "charts.yellow", section: "modifier", command: ["skip-jenkins"], flag: SKIP_JENKINS_FLAG },
   { id: "skip-jeff", description: `${TOOL.name} skip-jeff first, ${SKIP_JEFF_FLAG} on test`, icon: "circle-slash", color: "charts.orange", section: "modifier", command: ["skip-jeff"], flag: SKIP_JEFF_FLAG },
+  { id: "set-device", description: "set the device first (asks which)", icon: "chip", color: "charts.blue", section: "command", command: [TOOL.commands.setDevice], params: ["firmware", "deviceName"] },
   { id: "clean", description: `${TOOL.name} ${TOOL.commands.build} ${TOOL.flags.clean}`, icon: "trash", color: "charts.red", section: "command", command: [TOOL.commands.build, TOOL.flags.clean] },
   { id: "build", description: "build product artifacts", icon: "tools", color: "charts.blue", section: "command", command: [TOOL.commands.build], params: [{ id: "release", pinned: true }, "product", "buildArgs"] },
   { id: "bundle", description: "zip the built products", icon: "package", color: "charts.purple", section: "command", params: ["product"] },
@@ -313,7 +360,11 @@ export const STEPS: Step[] = STEP_DEFS.map((d: StepDef) => ({
   ...d,
   id: d.id as StepId,
   label: d.id,
-  params: (d.params ?? []).map((p) => (typeof p === "string" ? { id: p, pinned: false } : { id: p.id, pinned: !!p.pinned })),
+  // A required param is always shown, like a pinned one.
+  params: (d.params ?? []).map((p) => {
+    const id = typeof p === "string" ? p : p.id;
+    return { id, pinned: (typeof p === "object" && !!p.pinned) || !!(PARAMS[id] as ParamDef).required };
+  }),
   chain: d.section !== "tool",
   standalone: d.section !== "modifier" || !!d.command,
 }));

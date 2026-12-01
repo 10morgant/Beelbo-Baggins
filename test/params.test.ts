@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { PARAMS, STEPS } from "../src/constants";
+import { PARAMS, STEPS, type ParamDef } from "../src/constants";
 import { buildChain } from "../src/core";
 import {
   addable,
   addEntry,
   CUSTOM,
   entryArgs,
+  missingRequired,
   entryText,
   mapValues,
   migrateLegacy,
@@ -39,6 +40,46 @@ describe("entryArgs", () => {
     expect(entryText({ id: "release" })).toBe("--release");
     expect(entryText({ id: CUSTOM, value: "-v" })).toBe("-v");
     expect(entryText({ id: "product", value: "a b" })).toBe("-p a -p b");
+  });
+});
+
+describe("positional and required params", () => {
+  const positional: ParamDef = { label: "target", description: "", kind: "value", prompt: "Target", icon: "x", color: "y" };
+  test("a value without a flag is just the value, once or once per word", () => {
+    expect(entryArgs({ id: "t", value: "alpha" }, positional)).toEqual(["alpha"]);
+    expect(entryArgs({ id: "t", value: "a  b" }, { ...positional, each: true })).toEqual(["a", "b"]);
+    expect(entryArgs({ id: "t", value: "a" }, { ...positional, equals: true })).toEqual(["a"]);
+    expect(entryArgs({ id: "t", value: "a" }, { ...positional, flag: "--to", equals: true })).toEqual(["--to=a"]);
+  });
+  test("a positional value is validated like any other", () => {
+    expect(valueError({ ...positional, pattern: /^\w+$/, patternHint: "word" }, "a b")).toBe("word");
+  });
+  test("required params are always shown and reported until they have a value", () => {
+    const defs: Record<string, ParamDef> = { t: { ...positional, required: true }, o: positional };
+    const fake = { ...step("build"), params: [{ id: "t", pinned: true }, { id: "o", pinned: false }] } as never;
+    const defOf = (id: string) => defs[id];
+    expect(missingRequired(fake, [], defOf)).toEqual(["t"]);
+    expect(missingRequired(fake, [{ id: "t", value: " " }], defOf)).toEqual(["t"]);
+    expect(missingRequired(fake, [{ id: "t", value: "x" }], defOf)).toEqual([]);
+    expect(missingRequired(step("build"), [])).toEqual([]);
+  });
+});
+
+describe("the set-device example in constants.ts: an optional flag value, then a required positional", () => {
+  const s = step("set-device");
+  test("the device is required (so shown and asked for); the firmware flag is only in the + list", () => {
+    expect(s.params).toEqual([{ id: "firmware", pinned: false }, { id: "deviceName", pinned: true }]);
+    expect(missingRequired(s, [])).toEqual(["deviceName"]);
+    expect(missingRequired(s, [{ id: "deviceName", value: "sensor-board" }])).toEqual([]);
+    expect(addable(s, []).map((a) => a.id)).toEqual(["firmware"]);
+  });
+  test("on the command line the flag comes before the positional, whatever order they were added in", () => {
+    const params = { "set-device": [{ id: "deviceName", value: "sensor-board" }, { id: "firmware", value: "9.9" }] };
+    expect(buildChain(["set-device", "build"], { params })).toEqual(["set-device", "--firmware", "9.9", "sensor-board", "build"]);
+  });
+  test("the device name is validated", () => {
+    expect(valueError(PARAMS.deviceName, "sensor board")).toBe(PARAMS.deviceName.patternHint);
+    expect(valueError(PARAMS.deviceName, "rev-b.2")).toBeUndefined();
   });
 });
 

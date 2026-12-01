@@ -5,7 +5,7 @@ import * as path from "node:path";
 
 import { execTool } from "../src/runner";
 import { STEPS } from "../src/constants";
-import { terminalCommand } from "../src/core";
+import { buildChain as buildChainFromContext, terminalCommand } from "../src/core";
 import { buildChain } from "./legacyChain";
 import { parseStatus, statusFile } from "../src/toolAdapter";
 import { spawnSync } from "node:child_process";
@@ -65,6 +65,17 @@ run("runner against the real bilbo", () => {
     expect(r.stdout + r.stderr).toContain("built prod");
     expect(r.stdout).toContain("1 passed, 1 deselected");
     expect(r.status).toBe(0);
+  });
+
+  test("the set-device example (flag value, required positional, then another command) is accepted by the real CLI", async () => {
+    const params = { "set-device": [{ id: "firmware", value: "9.9.9" }, { id: "deviceName", value: "sensor-board" }] };
+    const chain = buildChainFromContext(["set-device", "build"], { params });
+    expect(chain.slice(0, 4)).toEqual(["set-device", "--firmware", "9.9.9", "sensor-board"]);
+    const r = await execTool(folder, chain);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("device = sensor-board");
+    expect(r.stdout).toContain("firmware = 9.9.9");
+    expect(r.stdout).toContain("built prod");
   });
 
   test("set device writes the status file the extension reads on startup", async () => {

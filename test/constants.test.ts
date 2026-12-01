@@ -55,6 +55,8 @@ describe("constants.ts is the single source of editable values", () => {
     expect(props[constants.SETTINGS.testHistorySize.key].default).toBe(constants.SETTINGS.testHistorySize.default);
     expect(props[constants.SETTINGS.testHistorySize.key].maximum).toBe(constants.SETTINGS.testHistorySize.max);
     expect(props[constants.SETTINGS.testCodeLens.key].default).toBe(constants.SETTINGS.testCodeLens.default);
+    expect(props[constants.SETTINGS.terminalMode.key].default).toBe(constants.SETTINGS.terminalMode.default);
+    expect(props[constants.SETTINGS.terminalMode.key].enum).toEqual([...constants.SETTINGS.terminalMode.options]);
     expect(props[constants.SETTINGS.remotePicker.key].default).toBe(constants.SETTINGS.remotePicker.default);
     for (const p of Object.values(constants.SETTINGS.panels)) expect(props[p.key].default).toBe(p.default);
   });
@@ -91,8 +93,10 @@ describe("constants.ts is the single source of editable values", () => {
 
   test("every param is well formed and every command's params are declared", () => {
     for (const [id, def] of Object.entries(constants.PARAMS) as [string, constants.ParamDef][]) {
-      expect({ id, ok: def.kind === "raw" || !!def.flag }).toEqual({ id, ok: true });
+      expect({ id, ok: def.kind !== "flag" || !!def.flag }).toEqual({ id, ok: true });
+      expect({ id, ok: !def.required || def.kind !== "flag" }).toEqual({ id, ok: true }); // a flag can't be "required"
       expect({ id, ok: def.kind === "flag" || !!def.prompt }).toEqual({ id, ok: true });
+      expect({ id, ok: !def.shared || def.kind === "value" }).toEqual({ id, ok: true });
       expect(def.icon && def.color && def.label && def.description).toBeTruthy();
     }
     for (const step of constants.STEPS) {

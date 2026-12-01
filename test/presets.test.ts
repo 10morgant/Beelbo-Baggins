@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { presetChain, presetNameError, presetSummary, sanitizeState, type Preset, type PresetState } from "../src/presets";
 import { Store } from "../src/store";
+import { commandOrder } from "../src/core";
 
 const state: PresetState = {
   steps: ["skip-jenkins", "build", "sync", "test"],
@@ -36,7 +37,7 @@ describe("preset helpers", () => {
       ["smoke"],
     );
     expect(s.steps).toEqual(["build"]);
-    expect(s.order).toEqual(["sync", "clean", "build", "bundle", "test"]);
+    expect(s.order).toEqual(["sync", ...commandOrder().map((x) => x.id).filter((x) => x !== "sync")]);
     expect(s.marks).toEqual(["smoke"]);
     expect(s.params).toEqual({ build: [{ id: "release" }] });
   });

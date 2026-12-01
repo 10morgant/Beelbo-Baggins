@@ -205,14 +205,14 @@ export class PanelProvider implements vscode.TreeDataProvider<Node> {
         const item = new vscode.TreeItem(custom ? (entry?.value ?? "") : def.label);
         item.id = `step.${node.step}.param.${node.id}.${node.index ?? "pinned"}.${entry?.value ?? ""}`;
         item.iconPath = new vscode.ThemeIcon(def.icon, new vscode.ThemeColor(def.color));
-        item.tooltip = [def.description, def.shared ? "One value for every command that has this param." : "", def.flag ? `Typed as ${def.flag}` : "", node.pinned ? "" : "Use the trash button to remove it.", def.kind === "flag" ? "" : "Click to change the value."]
+        item.tooltip = [def.description, def.shared ? "One value for every command that has this param." : "", def.required ? "Required: you are asked for it before the command runs." : "", def.flag ? `Typed as ${def.flag}` : "", node.pinned ? "" : "Use the trash button to remove it.", def.kind === "flag" ? "" : "Click to change the value."]
           .filter(Boolean)
           .join("\n");
         if (def.kind === "flag") {
           item.description = def.flag;
           if (node.pinned) item.checkboxState = entry ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked;
         } else {
-          item.description = entry ? (custom ? undefined : def.kind === "raw" ? entry.value : entryText(entry)) : "none — click to add";
+          item.description = entry ? (custom ? undefined : def.kind === "raw" ? entry.value : entryText(entry)) : def.required ? "required — click to set" : "none — click to add";
           item.command = { command: "bilbo.editParam", title: "Change value", arguments: [node] };
         }
         // `param.entry` gets the trash button; a pinned param is cleared by emptying it or unticking it.

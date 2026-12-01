@@ -2,7 +2,7 @@
   "name": "bilbo-vscode",
   "displayName": "Bilbo",
   "description": "Run the bilbo tool from VS Code: pick a device, run tests, chain build/test/sync/bundle.",
-  "version": "0.6.4",
+  "version": "0.6.7",
   "publisher": "local",
   "license": "MIT",
   "private": true,
@@ -618,6 +618,16 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show the **Bilbo** commands panel (commands, marks, custom commands, history) in the Bilbo side bar."
+        },
+        "bilbo.terminal.mode": {
+          "type": "string",
+          "enum": ["reuse", "new"],
+          "enumDescriptions": [
+            "Use a bilbo terminal whose last command has finished; open another one only when all of them are busy.",
+            "Open a new terminal for every run."
+          ],
+          "default": "reuse",
+          "markdownDescription": "Which terminal commands run in. A command is never typed into a terminal that is still running something. Knowing whether a terminal is busy needs VS Code's shell integration; without it a terminal counts as free again a few seconds after the command was sent."
         },
         "bilbo.remote.picker": {
           "type": "boolean",

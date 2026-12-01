@@ -275,7 +275,7 @@ describe("sections", () => {
   const ids = (section: string) => STEPS.filter((s) => s.section === section).map((s) => s.id);
   test("modifiers have a flag or command, commands are chained, tools are not", () => {
     expect(ids("modifier")).toEqual(["skip-jenkins", "skip-jeff"]);
-    expect(ids("command")).toEqual(["clean", "build", "bundle", "sync", "test"]);
+    expect(ids("command")).toEqual(expect.arrayContaining(["clean", "build", "bundle", "sync", "test"]));
     for (const s of STEPS.filter((x) => x.section === "tool")) expect(s.chain).toBe(false);
   });
   test("section follows the step's kind", () => {
@@ -411,27 +411,40 @@ describe("modifierCommands", () => {
 });
 
 describe("command order", () => {
+  // Written against whatever commands constants.ts declares, so adding one doesn't break these.
   const ids = (saved?: string[]) => commandOrder(saved).map((s) => s.id);
-  test("default is STEP_DEFS order, test last", () => expect(ids()).toEqual(["clean", "build", "bundle", "sync", "test"]));
+  const D = ids();
+  const swap = <T,>(list: T[], i: number, j: number) => list.map((x, k) => (k === i ? list[j] : k === j ? list[i] : x));
+  const sameSet = (a: readonly string[], b: readonly string[]) => expect([...a].sort()).toEqual([...b].sort());
+
+  test("default is STEP_DEFS order with test last", () => {
+    expect(D).toEqual([...STEPS.filter((s) => s.section === "command" && s.id !== "test").map((s) => s.id), "test"]);
+    expect(D.at(-1)).toBe("test");
+  });
   test("saved order wins; unknown and duplicate ids are dropped, missing ones follow", () =>
-    expect(ids(["sync", "nope", "sync", "clean"])).toEqual(["sync", "clean", "build", "bundle", "test"]));
+    expect(ids(["sync", "nope", "sync", "clean"])).toEqual(["sync", "clean", ...D.filter((x) => x !== "sync" && x !== "clean")]));
   test("test stays last even if saved earlier", () => expect(ids(["test", "sync"]).at(-1)).toBe("test"));
 
   test("moveStep puts a command before another, or at the end but before test", () => {
-    expect(moveStep([], "sync", "build")).toEqual(["clean", "sync", "build", "bundle", "test"]);
-    expect(moveStep([], "clean")).toEqual(["build", "bundle", "sync", "clean", "test"]);
-    expect(moveStep([], "clean", "test")).toEqual(["build", "bundle", "sync", "clean", "test"]);
+    const m = moveStep([], "sync", "build");
+    expect(m.indexOf("sync")).toBe(m.indexOf("build") - 1);
+    sameSet(m, D);
+    for (const end of [moveStep([], "clean"), moveStep([], "clean", "test")]) {
+      expect(end.slice(-2)).toEqual(["clean", "test"]);
+      sameSet(end, D);
+    }
   });
   test("test can't be moved, and nothing can go after it", () => {
-    expect(moveStep([], "test", "clean")).toEqual(["clean", "build", "bundle", "sync", "test"]);
+    expect(moveStep([], "test", "clean")).toEqual(D);
     expect(moveStep([], "sync", "test").at(-1)).toBe("test");
   });
   test("shiftStep moves one place and stops at the ends", () => {
-    expect(shiftStep([], "build", -1)).toEqual(["build", "clean", "bundle", "sync", "test"]);
-    expect(shiftStep([], "build", 1)).toEqual(["clean", "bundle", "build", "sync", "test"]);
-    expect(shiftStep([], "clean", -1)).toEqual(["clean", "build", "bundle", "sync", "test"]);
-    expect(shiftStep([], "sync", 1)).toEqual(["clean", "build", "bundle", "sync", "test"]);
-    expect(shiftStep([], "test", -1)).toEqual(["clean", "build", "bundle", "sync", "test"]);
+    const i = D.indexOf("build");
+    expect(shiftStep([], "build", -1)).toEqual(swap(D, i - 1, i));
+    expect(shiftStep([], "build", 1)).toEqual(swap(D, i, i + 1));
+    expect(shiftStep([], D[0], -1)).toEqual(D);
+    expect(shiftStep([], D.at(-2)!, 1)).toEqual(D);
+    expect(shiftStep([], "test", -1)).toEqual(D);
   });
   test("the chain follows the order, modifiers stay first, test stays last", () => {
     const order = ["sync", "build"];

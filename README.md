@@ -23,7 +23,7 @@ Hovering the device in the **status bar** shows the same information as a card: 
 ### Commands view
 Tick the commands you want and run them as one chain, in a fixed, sensible order:
 - **Modifiers**: `skip-jenkins` and `skip-jeff` change how the tests run: each runs its own bilbo command first and adds a flag to `test`. Ticked modifiers also run first when you change the device, in the same call, so the device is set with them already applied.
-- **Commands**: `clean`, `build`, `bundle`, `sync` and `test`.
+- **Commands**: `set-device` (asks which device each time it runs, and can take an optional firmware), `clean`, `build`, `bundle`, `sync` and `test`.
 - Under `build`: **release**, shown by default. Under `test`: **debug only** (puts `--debug-only` in front of the rest) and **pytest args**, also shown by default, then the **pytest marks** (built-in ones, plus any you add). Each is independent, so you can tick a single mark or build without release. Every other option a command takes is hidden until you add it (see Arguments below).
 - The **Run** row shows the exact command that will run. Warns instead of running a chain that is certain to fail.
 - Hover a command and press ▶ to run **just that one**. The **clear** button unticks everything.
@@ -43,6 +43,7 @@ Most commands have options you rarely need, so they are hidden. Hover a command 
 - Some options **ask every time** the command runs, suggesting the last value.
 - Some options are **shared**: one value for every command that has them (for example `product` is the same for build, sync and bundle). Changing it on one command changes it on all; you still choose which commands get it.
 - A few options are **pinned**, so they are always visible (release, debug only, pytest args). A pinned flag is a checkbox; a pinned value is a row you click to set (empty it to clear).
+- A few options are **required**: always shown, and if they have no value when the command runs you are asked for one (the run is cancelled if you don't give it). Combined with *ask every time*, that is for a value that is different on every run. An option can also be **positional**: just the value, with no flag in front.
 - Variables work in values (see Custom commands); the dialog lists them in one line and the ⓘ button in its title bar shows each with what it is, one per line.
 Which options a command takes, how they are asked for and what is pinned is all declared in `src/constants.ts` (see `DEVELOP.md`).
 
@@ -77,8 +78,8 @@ By default you type both paths (get suggests a local path in the bilbo folder; p
 ### Analyse terminal output
 Select text in any terminal, right-click, **Analyse Selection with Bilbo**. bilbo summarises it: pytest result, failed tests, exceptions, file references and ticket keys.
 
-### One terminal for everything
-Everything runs in a single terminal called `bilbo-ext`, in a real shell, so output keeps its colour and you can Ctrl+C a run. Each run first activates the virtualenv and moves to the bilbo folder.
+### Terminals
+Runs happen in a terminal called `bilbo-ext`, in a real shell, so output keeps its colour and you can Ctrl+C a run. Each run first activates the virtualenv and moves to the bilbo folder. A command is never typed into a terminal that is still running something: if `bilbo-ext` is busy, the run goes to a free `bilbo-ext` terminal, or opens `bilbo-ext (2)`, `(3)`, ... when all are busy. Once a run has finished its terminal is used again. The setting `bilbo.terminal.mode` can instead open a new terminal for every run. Whether a terminal is busy comes from VS Code's shell integration (it also notices commands you typed yourself); without it, a terminal counts as free a few seconds after the command was sent.
 
 ### Also in the Command Palette
 Everything above is available under **Bilbo:** (for example *Set Bilbo Folder…*, *Set Device…*, *Run Enabled Commands*, *Open Bilbo REPL*, *Refresh Device and Branch*).
@@ -98,6 +99,7 @@ Everything above is available under **Bilbo:** (for example *Set Bilbo Folder…
 Under **Settings → Extensions → Bilbo**:
 - `bilbo.history.maxEntries`: how many recent runs to remember (default 10, `0` turns history off)
 - `bilbo.panels.status`, `bilbo.panels.devices`, `bilbo.panels.commands`: show or hide each panel in the Bilbo side bar (all on by default). You can also use **Choose Panels…** in the `…` menu of any Bilbo panel, or from the Command Palette.
+- `bilbo.terminal.mode`: `reuse` (default: use a terminal that has finished, open another only when all are busy) or `new` (a new terminal for every run)
 - `bilbo.remote.picker`: browse the device's files when using the **get** and **put** tools (default off: you type the paths)
 - `bilbo.testHistory.maxEntries`: how many recently run test files, folders and tests to remember besides the pinned ones (default 10, `0` keeps only pinned)
 - `bilbo.testCodeLens.enabled`: show the run link above test functions (default on)
@@ -107,5 +109,5 @@ The device and Jira/Bitbucket links point at `example.com` placeholders, and the
 
 ## Good to know
 - bilbo's own commands are `set-device`, `get-info`, `build`, `sync`, `bundle`, `test`, `analyse`, `skip-jenkins`, `telnet`, `get`, `put` and `repl`. You can run them by hand in any terminal too, and the card follows the changes.
-- Because there is one shared terminal, wait for a run to finish (or Ctrl+C it) before starting another. If you open the bilbo REPL in it, type `quit` before using the view again.
+- A bilbo REPL or `telnet` session keeps its terminal busy until you leave it (`quit` / `exit`), so other runs use another terminal meanwhile.
 - For changing names, URLs, devices, marks or adding commands, or for how it works inside, see `DEVELOP.md` in the source folder.

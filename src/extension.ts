@@ -3,14 +3,14 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { toolExecutable, buildChain, singleCommand, chainWarnings, modifierCommands, runButtonTooltip, isValidDeviceName, listTestFiles, listTestFolders, isValidMarkName, pytestArgsError, shiftStep, testArgsForPaths, STEPS, type ChainContext } from "./core";
-import { addable, CUSTOM, mapValues, paramDef, valueError } from "./params";
+import { addable, CUSTOM, entryOf, mapValues, paramDef, valueError } from "./params";
 import { currentBranch, gitHeadPath } from "./runner";
 import { readDeviceInfo, setDeviceArgs } from "./toolAdapter";
 import { customError, type CustomCommand } from "./custom";
 import { planTransfer } from "./transfer";
 import { presetNameError } from "./presets";
 import { expandVariables, variableHelp, variableLines } from "./variables";
-import { getTerminal, runInTerminal, runShellInNewTerminal, runShellInTerminal, runToolInNewTerminal } from "./terminal";
+import { getTerminal, runInTerminal, runShellInNewTerminal, runShellInTerminal, runToolInNewTerminal, terminalMode, trackTerminals } from "./terminal";
 import { Store } from "./store";
 import { branchLinks, ticketFromBranch } from "./branchLinks";
 import { ANALYSE_INPUT_NAME, RUN_BUTTON_TEXT, SETTINGS, STATE_DIR_NAME, STATUS_FILE_NAME, TESTING_DIR, TOOL, type ParamDef, type StepId } from "./constants";
@@ -37,6 +37,7 @@ export function activate(context: vscode.ExtensionContext) {
     );
   const testHistoryMax = () =>
     clampHistorySize(vscode.workspace.getConfiguration().get(SETTINGS.testHistorySize.key), SETTINGS.testHistorySize.default, SETTINGS.testHistorySize.max);
+  const terminalModeSetting = () => terminalMode(vscode.workspace.getConfiguration().get(SETTINGS.terminalMode.key));
   const lensEnabled = () => vscode.workspace.getConfiguration().get<boolean>(SETTINGS.testCodeLens.key, SETTINGS.testCodeLens.default);
   const testLens = new TestLens(() => store.folder, lensEnabled);
   const deviceView = new DeviceView();
@@ -274,14 +275,14 @@ export function activate(context: vscode.ExtensionContext) {
   async function run(folder: string, args: string[], label: string = args.join(" ")) {
     await store.recordRun({ label, args, at: Date.now() }, historyMax());
     panel.refresh();
-    await runInTerminal(folder, args);
+    await runInTerminal(folder, args, terminalModeSetting());
   }
 
   /** Runs a raw shell line (custom command, verbatim tool) and remembers it. */
   async function runShell(folder: string, line: string, label: string) {
     await store.recordRun({ label, line, at: Date.now() }, historyMax());
     panel.refresh();
-    await runShellInTerminal(folder, line);
+    await runShellInTerminal(folder, line, terminalModeSetting());
   }
 
   /** Replaces {device}, {firmware}, ... in `text`; shows why and returns undefined when that isn't possible. */
@@ -345,15 +346,20 @@ export function activate(context: vscode.ExtensionContext) {
    * value can't be used (the reason is shown).
    */
   async function prepareContext(ids: readonly StepId[], extraArgs: string[] = []): Promise<ChainContext | undefined> {
+    // Required params with no value yet, and params that ask every time, are asked now.
     for (const id of ids) {
-      for (const [index, entry] of store.entriesOf(id).entries()) {
-        const def = paramDef(entry.id);
-        if (!def?.askEachRun || def.kind === "flag") continue;
-        const value = await askValue(id, entry.id, def, entry.value);
+      for (const p of STEPS.find((s) => s.id === id)?.params ?? []) {
+        const def = paramDef(p.id);
+        if (!def || def.kind === "flag") continue;
+        const found = entryOf(store.params, id, p.id);
+        if (!((def.required && !found?.entry.value?.trim()) || (def.askEachRun && found))) continue;
+        const value = await askValue(id, p.id, def, found?.entry.value);
         if (value === undefined) return undefined;
-        await store.setParamValue(id, index, value);
+        if (found) await store.setParamValue(id, found.index, value);
+        else await store.addParam(id, { id: p.id, value: value.trim() });
       }
     }
+    panel.refresh();
     const used = Object.fromEntries(ids.map((id) => [id, store.entriesOf(id)]));
     const params = mapValues(used, expand);
     if (!params) return undefined;
@@ -563,7 +569,7 @@ export function activate(context: vscode.ExtensionContext) {
     const file = path.join(folder, STATE_DIR_NAME, ANALYSE_INPUT_NAME);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, text);
-    await runInTerminal(folder, [TOOL.commands.analyse, TOOL.flags.file, `${STATE_DIR_NAME}/${ANALYSE_INPUT_NAME}`]);
+    await runInTerminal(folder, [TOOL.commands.analyse, TOOL.flags.file, `${STATE_DIR_NAME}/${ANALYSE_INPUT_NAME}`], terminalModeSetting());
   }
 
   async function runHistory(node?: Node) {
@@ -643,7 +649,7 @@ export function activate(context: vscode.ExtensionContext) {
         [
           ...choices.map(({ id, def }) => ({
             label: `$(${def.icon}) ${def.label}`,
-            description: def.kind === "flag" ? def.flag : def.kind === "value" ? `${def.flag} <value>` : "",
+            description: def.kind === "flag" ? def.flag : def.kind === "value" ? `${def.flag ?? ""} <value>`.trim() : "",
             detail: def.description,
             id,
           })),
@@ -671,7 +677,7 @@ export function activate(context: vscode.ExtensionContext) {
     if (node?.kind !== "param") return;
     const def = paramDef(node.id);
     if (!def || def.kind === "flag") return;
-    const value = await askValue(node.step, node.id, def, node.entry?.value ?? (node.id === CUSTOM ? "" : undefined), node.pinned);
+    const value = await askValue(node.step, node.id, def, node.entry?.value ?? (node.id === CUSTOM ? "" : undefined), node.pinned && !def.required);
     if (value === undefined) return;
     if (node.index !== undefined) {
       if (value.trim()) await store.setParamValue(node.step, node.index, value);
@@ -712,6 +718,7 @@ export function activate(context: vscode.ExtensionContext) {
     status,
     runButton,
     treeView,
+    trackTerminals(),
     vscode.window.registerWebviewViewProvider(DeviceView.viewType, deviceView),
     { dispose: () => { clearTimeout(testTimer); testWatcher?.dispose(); statusWatcher?.dispose(); headWatcher?.dispose(); } },
     vscode.window.onDidChangeWindowState((w) => { if (w.focused) void refreshDevice(); }),

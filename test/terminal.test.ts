@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 type Listener = (e: { terminal: FakeTerminal }) => void;
 
@@ -51,16 +51,23 @@ mock.module("vscode", () => ({
   },
 }));
 
-const { runInTerminal, TERMINAL_NAME, timing } = await import("../src/terminal");
+const { isBusy, runInTerminal, runShellInTerminal, TERMINAL_NAME, terminalMode, timing, trackTerminals } = await import("../src/terminal");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const emit = (list: Listener[], terminal: FakeTerminal) => [...list].forEach((l) => l({ terminal }));
 
+let tracking: { dispose(): void };
 beforeEach(() => {
   terminals.length = 0;
   created.length = 0;
   integrated = true;
-  Object.assign(timing, { integrationWait: 60, quiet: 30, maxWait: 400 });
+  Object.assign(timing, { integrationWait: 60, quiet: 30, maxWait: 400, claim: 40 });
+  tracking = trackTerminals();
 });
+afterEach(() => tracking.dispose());
+
+/** What the shell reports for a command the extension typed: it starts, runs, ends. */
+const startRun = (t: FakeTerminal) => emit(listeners.start, t);
+const endRun = (t: FakeTerminal) => emit(listeners.end, t);
 
 const pre = "source /work/bb/.venv/bin/activate && \\\ncd /work/bb && \\\nbilbo";
 
@@ -75,8 +82,10 @@ describe("runInTerminal", () => {
     expect(created[0].shown).toBe(1);
   });
 
-  test("reuses the terminal and does not wait again", async () => {
+  test("reuses a terminal whose command has finished, and does not wait again", async () => {
     await runInTerminal("/work/bb", ["build"]);
+    startRun(created[0]);
+    endRun(created[0]);
     const start = Date.now();
     await runInTerminal("/work/bb", ["test", "-m", "smoke or slow"]);
     expect(Date.now() - start).toBeLessThan(25);
@@ -103,15 +112,19 @@ describe("runInTerminal", () => {
     expect(created[0].sent).toHaveLength(1);
   });
 
-  test("never waits forever", async () => {
+  test("never waits forever, and the stuck startup command doesn't make the terminal look busy for ever", async () => {
     const pending = runInTerminal("/work/bb", ["build"]);
     emit(listeners.start, created[0]); // a command that never ends
     await pending;
     expect(created[0].sent).toHaveLength(1);
+    await sleep(60);
+    expect(isBusy(created[0] as never)).toBe(false);
   });
 
   test("re-creates it when the bilbo folder changes", async () => {
     await runInTerminal("/work/bb", ["build"]);
+    startRun(created[0]);
+    endRun(created[0]);
     await runInTerminal("/other/bb", ["build"]);
     expect(created).toHaveLength(2);
     expect(created[0].disposed).toBe(true);
@@ -123,5 +136,83 @@ describe("runInTerminal", () => {
     created[0].exitStatus = { code: 0 };
     await runInTerminal("/work/bb", ["build"]);
     expect(created).toHaveLength(2);
+  });
+});
+
+describe("busy terminals", () => {
+  test("a command is never typed into a terminal that is still running one: another terminal is opened", async () => {
+    await runInTerminal("/work/bb", ["build"]);
+    startRun(created[0]); // still running
+    await runInTerminal("/work/bb", ["test"]);
+    expect(created.map((t) => t.name)).toEqual(["bilbo-ext", "bilbo-ext (2)"]);
+    expect(created[0].sent).toEqual([`${pre} build`]);
+    expect(created[1].sent).toEqual([`${pre} test`]);
+    expect(created[1].creationOptions.cwd).toBe("/work/bb");
+  });
+
+  test("when the first one finishes it is used again (the oldest idle one wins)", async () => {
+    await runInTerminal("/work/bb", ["build"]);
+    startRun(created[0]);
+    await runInTerminal("/work/bb", ["test"]);
+    startRun(created[1]);
+    endRun(created[0]);
+    await runInTerminal("/work/bb", ["sync"]);
+    expect(created).toHaveLength(2);
+    expect(created[0].sent).toEqual([`${pre} build`, `${pre} sync`]);
+    startRun(created[0]); // the shell reports the sync
+    endRun(created[1]);
+    endRun(created[0]);
+    await runInTerminal("/work/bb", ["bundle"]);
+    expect(created[0].sent.at(-1)).toBe(`${pre} bundle`); // both idle: the first again
+  });
+
+  test("a terminal is claimed from the moment it is chosen, so runs started together don't share one", async () => {
+    await Promise.all([runInTerminal("/work/bb", ["build"]), runShellInTerminal("/work/bb", "ls")]);
+    expect(created).toHaveLength(2);
+    expect(created.map((t) => t.sent.length)).toEqual([1, 1]);
+  });
+
+  test("the claim is only kept until the shell reports the command, or a few seconds pass (no shell integration)", async () => {
+    await runInTerminal("/work/bb", ["build"]);
+    expect(isBusy(created[0] as never)).toBe(true);
+    await sleep(60);
+    expect(isBusy(created[0] as never)).toBe(false);
+    await runInTerminal("/work/bb", ["test"]);
+    expect(created).toHaveLength(1);
+  });
+
+  test("mode new opens a terminal for every run, even if one is idle", async () => {
+    await runInTerminal("/work/bb", ["build"], "new");
+    startRun(created[0]);
+    endRun(created[0]);
+    await runInTerminal("/work/bb", ["test"], "new");
+    expect(created.map((t) => t.name)).toEqual(["bilbo-ext", "bilbo-ext (2)"]);
+  });
+
+  test("a closed terminal's name is free again", async () => {
+    await runInTerminal("/work/bb", ["build"], "new");
+    await runInTerminal("/work/bb", ["build"], "new");
+    created[0].exitStatus = { code: 0 };
+    await runInTerminal("/work/bb", ["build"], "new");
+    expect(created.map((t) => t.name)).toEqual(["bilbo-ext", "bilbo-ext (2)", "bilbo-ext"]);
+  });
+
+  test("changing the bilbo folder closes idle terminals but leaves a busy one alone", async () => {
+    await runInTerminal("/work/bb", ["build"]);
+    startRun(created[0]); // still running
+    await runInTerminal("/work/bb", ["test"]); // second terminal
+    startRun(created[1]);
+    endRun(created[1]); // finished
+    await runInTerminal("/other/bb", ["build"]);
+    expect(created[0].disposed).toBe(false);
+    expect(created[1].disposed).toBe(true);
+    expect(created[2].creationOptions.cwd).toBe("/other/bb");
+  });
+
+  test("terminalMode accepts the two modes and falls back to reuse", () => {
+    expect(terminalMode("new")).toBe("new");
+    expect(terminalMode("reuse")).toBe("reuse");
+    expect(terminalMode("nope")).toBe("reuse");
+    expect(terminalMode(undefined)).toBe("reuse");
   });
 });

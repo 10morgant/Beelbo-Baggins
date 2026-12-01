@@ -47,15 +47,15 @@ function words(text: string): string[] {
 }
 
 /** The arguments an entry adds to the command line. */
-export function entryArgs(entry: ArgEntry): string[] {
-  const def = paramDef(entry.id);
+export function entryArgs(entry: ArgEntry, def: ParamDef | undefined = paramDef(entry.id)): string[] {
   const value = entry.value?.trim() ?? "";
   if (!def) return [];
   if (def.kind === "flag") return def.flag ? [def.flag] : [];
   if (!value) return [];
   if (def.kind === "raw") return words(value);
-  const flag = def.flag ?? "";
-  const one = (v: string) => (def.equals ? [`${flag}=${v}`] : [flag, v]);
+  const flag = def.flag;
+  // No flag: a positional argument, just the value.
+  const one = (v: string) => (!flag ? [v] : def.equals ? [`${flag}=${v}`] : [flag, v]);
   return def.each ? value.split(/\s+/).flatMap(one) : one(value);
 }
 
@@ -102,6 +102,13 @@ export function stepArgs(step: Step, entries: readonly ArgEntry[] = []): { leadi
   const part = (leading: boolean) =>
     ordered.filter(({ entry }) => !!paramDef(entry.id)?.leading === leading).flatMap(({ entry }) => entryArgs(entry));
   return { leading: part(true), rest: part(false) };
+}
+
+/** The required params of a command that have no value yet (they are asked for before it runs). */
+export function missingRequired(step: Step, entries: readonly ArgEntry[] = [], defOf: (id: string) => ParamDef | undefined = paramDef): string[] {
+  return step.params
+    .filter((p) => defOf(p.id)?.required && !entries.find((e) => e.id === p.id)?.value?.trim())
+    .map((p) => p.id);
 }
 
 /** The declared params of a command that can still be added from the + list (not pinned, not already on). */

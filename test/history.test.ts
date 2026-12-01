@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ago, addHistory, clampHistorySize, entryCommandLine, trimHistory, type HistoryEntry } from "../src/history";
 import { Store } from "../src/store";
+import { commandOrder } from "../src/core";
 
 const e = (label: string, at = 1, extra: Partial<HistoryEntry> = {}): HistoryEntry => ({ label, args: [label], at, ...extra });
 
@@ -76,11 +77,12 @@ describe("Store order and params", () => {
   };
   test("the order is saved, always complete and ends with the last command", async () => {
     const s = new Store(memento() as never);
-    expect(s.order).toEqual(["clean", "build", "bundle", "sync", "test"]);
+    const D = commandOrder().map((x) => x.id);
+    expect(s.order).toEqual(D);
     await s.setOrder(["sync", "clean"]);
-    expect(s.order).toEqual(["sync", "clean", "build", "bundle", "test"]);
+    expect(s.order).toEqual(["sync", "clean", ...D.filter((x) => x !== "sync" && x !== "clean")]);
     expect(s.chainContext.order).toEqual(s.order);
     await s.setOrder([]);
-    expect(s.order).toEqual(["clean", "build", "bundle", "sync", "test"]);
+    expect(s.order).toEqual(D);
   });
 });
